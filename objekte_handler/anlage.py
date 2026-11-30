@@ -436,6 +436,16 @@ def _json(text: str) -> dict:
     return json.loads(text[start:ende + 1], strict=False)
 
 
+# Werkzeuge, die intern Code ausführen (dynamic filtering, Code-Ausführung). Keins davon darf zusammen
+# mit disable_parallel_tool_use in der Anfrage stehen – die API antwortet sonst mit 400 (30.11.2026).
+WEB_FETCH = "web_fetch_20250910"
+_MIT_CODE_AUSFUEHRUNG = re.compile(r"^(web_fetch|web_search)_2026|^code_execution")
+
+
+def werkzeuge_mit_code_ausfuehrung(tools: list[dict]) -> list[str]:
+    return [t["type"] for t in tools if _MIT_CODE_AUSFUEHRUNG.match(str(t.get("type", "")))]
+
+
 def _client() -> anthropic.Anthropic:
     return anthropic.Anthropic(api_key=config.anthropic_api_key(), timeout=600.0)
 
@@ -461,7 +471,11 @@ def lege_an(k: Kontext, broker_id: int, autor_name: str, slack_ts: str, permalin
         }],
         tools=[
             {"type": "mcp_toolset", "mcp_server_name": MCP_NAME},
-            {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 5},
+            # Der einfache Abruf, nicht web_fetch_20260209 oder später: Deren „dynamic filtering“ führt
+            # intern Code aus, und das verweigert die API zusammen mit disable_parallel_tool_use (400,
+            # „cannot be used with programmatic tool calling“, Lauf 46407090951 am 30.11.2026). Die
+            # Obergrenze ersetzt den Filter: Eine Inseratsseite bleibt weit darunter.
+            {"type": WEB_FETCH, "name": "web_fetch", "max_uses": 5, "max_content_tokens": 40000},
         ],
         # Ein Werkzeug je Schritt (Connector-Fenster, 26.11.2026): Bei Unna liefen 4 create_object in
         # derselben Sekunde, drei Prüfaufgaben scheiterten an „Too many subrequests“. Der Connector

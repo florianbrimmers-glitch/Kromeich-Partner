@@ -126,6 +126,9 @@ nicht nur so tun.“ Code: `anlage.py`, Tests: `tests/objekte_handler/test_anlag
    an „Too many subrequests“; der Connector weist ab v0.18.0 gleichzeitige Schreibaufrufe einer Sitzung ab („Ein
    anderer Schreibvorgang dieser Sitzung läuft noch …“) – dann wiederholt die KI den Aufruf. Kommen trotzdem
    gleichzeitige Aufrufe, steht im Log „Parallele Connector-Aufrufe trotz disable_parallel_tool_use“.
+   Deshalb steht `web_fetch_20250910` (einfacher Abruf, höchstens 40.000 Token je Seite) in der Anfrage und nicht
+   `web_fetch_20260209`: Dessen „dynamic filtering“ führt intern Code aus, und das lehnt die API zusammen mit
+   `disable_parallel_tool_use` ab (siehe Befund 30.11.2026). Ein Test hält die Kombination fern.
 6. **Keine behauptete Erledigung:** „angelegt“ zählt nur, wenn im Verlauf `create_project` oder `create_object`
    ohne Fehler zurückkam. Sonst gilt das Ergebnis als unklar.
 
@@ -159,6 +162,23 @@ Review-Sitz 254958.
 Offen nach der Unna-Probe: zwei Frasers-Firmenkontakte (35208811 „Frasers Property“ am Projekt, 17366464 „Frasers
 Property Industrial“ an den übrigen Frasers-Projekten) – vermutlich eine Dublette; Eigentümer an den Einheiten
 deshalb nicht verknüpft.
+
+### Befund vom 30.11.2026: erster Anlage-Lauf nach #104 rot (live)
+
+Lauf 46407090951 (geplant, `main` b347908), Nachricht „Objekt in Neuss“ (Marek, Exposé-PDF 18,9 MB): Die API
+lehnte die Anfrage ab – `400 tool_choice.disable_parallel_tool_use: true cannot be used with programmatic tool
+calling`. Ursache: `web_fetch_20260209` filtert per Code-Ausführung, das gilt als programmatischer
+Werkzeugaufruf. Seit #104 (26.11.) stand beides in jeder Anlage-Anfrage; die geplanten Läufe vom 27. bis 29.11.
+hatten keine Anlage und blieben grün. Live geprüft war die Einstellung nie – ein Lese-Lauf (`NO_WRITE`) ruft
+die KI nicht auf. Der Lauf war richtig rot, ohne ✅; die Nachricht bleibt offen und läuft beim nächsten Lauf
+erneut (Scan-Fenster 50 h). Behoben mit `web_fetch_20250910`; der Test
+`test_ein_werkzeug_je_schritt_ohne_code_ausfuehrung` schlägt mit der alten Einstellung fehl.
+
+Probe mit dem Fix (Lauf 46408292898, nur diese Nachricht, mit Schreiben, Freigabe Florian): grün, keine
+gleichzeitigen Aufrufe. Projekt 627371 „Logistikhalle in (41) Neuss“ mit 3 Einheiten zu je 1.800 m²
+(6593117, 6593120, 6593122), Vorbereitung, Betreuer Marek, zurückgelesen; Eigentümer K&K eGbR fehlt in Propstack
+(offen im Thread). **Verbrauch: 1.235.155 Eingabe-Token** (rund 4,90 $) – das Exposé (18,9 MB) liegt in jeder der
+gut 20 Werkzeug-Runden erneut im Kontext. Prompt-Caching würde das grob auf ein Zehntel drücken.
 
 ### Anweisung für das Gegenstück im Connector (`propstack-mcp`)
 
