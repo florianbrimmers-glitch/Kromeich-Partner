@@ -179,6 +179,12 @@ die KI nicht auf. Der Lauf war richtig rot, ohne ✅; die Nachricht bleibt offen
 erneut (Scan-Fenster 50 h). Behoben mit `web_fetch_20250910`; der Test
 `test_ein_werkzeug_je_schritt_ohne_code_ausfuehrung` schlägt mit der alten Einstellung fehl.
 
+Probe mit dem Fix (Lauf 46408292898, nur diese Nachricht, mit Schreiben, Freigabe Florian): grün, keine
+gleichzeitigen Aufrufe. Projekt 627371 „Logistikhalle in (41) Neuss“ mit 3 Einheiten zu je 1.800 m²
+(6593117, 6593120, 6593122), Vorbereitung, Betreuer Marek, zurückgelesen; Eigentümer K&K eGbR fehlt in Propstack
+(offen im Thread). **Verbrauch: 1.235.155 Eingabe-Token** (rund 4,90 $) – das Exposé (18,9 MB) liegt in jeder der
+gut 20 Werkzeug-Runden erneut im Kontext. Prompt-Caching würde das grob auf ein Zehntel drücken.
+
 ### Anweisung für das Gegenstück im Connector (`propstack-mcp`)
 
 Der Handler ruft den Connector über die Claude-API auf (MCP-Connector, `mcp_servers` mit `authorization_token`).
