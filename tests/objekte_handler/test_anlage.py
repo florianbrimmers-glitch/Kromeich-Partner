@@ -280,7 +280,7 @@ def test_remscheid_existiert_schon(ki):
     assert server["name"] == "propstack" and server["url"] == config.MCP_URL_STANDARD
     assert _pruefe_token(server["authorization_token"], GEHEIM)["broker_id"] == 387451
     assert {"type": "mcp_toolset", "mcp_server_name": "propstack"} in kw["tools"]
-    assert kw["tools"][1]["type"] == "web_fetch_20260209"
+    assert kw["tools"][1]["type"] == "web_fetch_20250910"
     inhalt = kw["messages"][0]["content"]
     assert inhalt[0]["type"] == "document" and inhalt[0]["source"]["media_type"] == "application/pdf"
     assert "Exposé Objekt Remscheid - LIP Invest" in inhalt[-1]["text"]
@@ -367,6 +367,23 @@ def test_ein_werkzeug_je_schritt(ki):
     _lege_an()
     assert aufrufe[0]["tool_choice"] == {"type": "auto", "disable_parallel_tool_use": True}
     assert "Ein anderer Schreibvorgang dieser Sitzung läuft noch" in aufrufe[0]["system"]
+
+
+def test_ein_werkzeug_je_schritt_ohne_code_ausfuehrung(ki):
+    """30.11.2026, Lauf 46407090951 (Exposé Neuss): 400 „tool_choice.disable_parallel_tool_use: true cannot
+    be used with programmatic tool calling“. web_fetch_20260209 filtert per Code-Ausführung – das zählt
+    als programmatischer Werkzeugaufruf. Ein Lese-Lauf ruft die KI nicht auf und hätte es nicht gezeigt;
+    dieser Test fängt die Kombination vor dem Deploy ab."""
+    antworten, aufrufe = ki
+    antworten.append(_antwort(WHOAMI, json.dumps({"ergebnis": "unklar", "objekte": [], "offen": [], "begruendung": "x"})))
+    _lege_an()
+    kw = aufrufe[0]
+    assert kw["tool_choice"].get("disable_parallel_tool_use") is True
+    assert anlage.werkzeuge_mit_code_ausfuehrung(kw["tools"]) == []
+    assert anlage.werkzeuge_mit_code_ausfuehrung([{"type": "web_fetch_20260209"}, {"type": "web_search_20260209"},
+                                                  {"type": "code_execution_20260120"}, {"type": "web_fetch_20250910"},
+                                                  {"type": "mcp_toolset"}]) == [
+        "web_fetch_20260209", "web_search_20260209", "code_execution_20260120"]
 
 
 def test_parallele_aufrufe_werden_erkannt():
