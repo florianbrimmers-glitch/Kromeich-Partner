@@ -44,6 +44,7 @@ import {
 	throwOnTextErrors,
 } from "../propstack/howto";
 import { linkContact, type RelationResult, relationLine } from "../propstack/relations";
+import { conflictForNewUnit, withUnitId } from "../propstack/owner-check";
 import { id, optionalText } from "./params";
 import { loadAll, type ToolOutput } from "./read-tools";
 
@@ -981,6 +982,9 @@ export async function createObject(deps: WriteDeps, requested: z.infer<z.ZodObje
 	const sameContact = input.contact_person_id !== undefined && input.contact_person_id === input.owner_contact_id;
 	const personContact = input.contact_person_id && !sameContact ? await asObjectOrThrow(client.getContact(input.contact_person_id)) : ownerContact;
 	const contactPerson = input.contact_person_id ? { id: input.contact_person_id, name: String(scalar(personContact?.name) ?? input.contact_person_id) } : undefined;
+	// Eigentümer-Prüfung (Auftrag Florian, 03.12.2026; Unna 623542): weicht der Eigentümer von dem des Projekts ab?
+	// Nur melden – im Ergebnis, im Write-Log und in einer eigenen Prüfaufgabe –, nicht abbrechen.
+	const ownerConflict = owner && project && input.project_id ? await conflictForNewUnit(client, input.project_id, project, owner) : undefined;
 
 	// Provision: ausdrücklich angegeben > Vorgabe (commission) > vom Projekt
 	const ownCommission = input.commission !== undefined || input.courtage !== undefined || input.courtage_note !== undefined;
@@ -1082,7 +1086,7 @@ export async function createObject(deps: WriteDeps, requested: z.infer<z.ZodObje
 		},
 		tool: "create_object",
 		...writer(user),
-		warnings: [...dedupe.warnings, ...textWarnings, ...(bezugNote ? [bezugNote] : [])],
+		warnings: [...dedupe.warnings, ...textWarnings, ...(bezugNote ? [bezugNote] : []), ...(ownerConflict ? [ownerConflict.hinweis] : [])],
 	});
 	let newId: number;
 	try {
@@ -1146,7 +1150,8 @@ export async function createObject(deps: WriteDeps, requested: z.infer<z.ZodObje
 	// (Live-Befund 16.10.: 1 Projekt + 4 Einheiten = 5 Aufgaben für Lena). Aber nur, wenn es diese Aufgabe
 	// wirklich gibt (Live-Befund 26.11., Projekt 623542): Kennt der Connector keine, bekommt die Einheit eine eigene.
 	const projectTask = input.project_id ? await projectReviewTask(deps.kv, input.project_id) : null;
-	const needsOwnTask = !input.project_id || !projectTask || missing.length > 0 || writeErrors.length > 0 || overrideReason !== null;
+	const conflict = ownerConflict ? withUnitId(ownerConflict, newId) : undefined;
+	const needsOwnTask = !input.project_id || !projectTask || missing.length > 0 || writeErrors.length > 0 || overrideReason !== null || conflict !== undefined;
 	const title = String(fields.title);
 	const review = needsOwnTask
 		? await createReviewTask(client, deps.db, {
@@ -1159,6 +1164,7 @@ export async function createObject(deps: WriteDeps, requested: z.infer<z.ZodObje
 						: []),
 					`Angelegt ${viaClaude(user)} am ${today(now)}.`,
 					relationLine("owner", owner, ownerResult),
+					...(conflict ? [`Achtung: ${conflict.hinweis}`] : []),
 					relationLine("contact_person", contactPerson, contactResult),
 					coordinatesLine(coordinates),
 					...(overrideReason ? [`Dublette bewusst angelegt: ${overrideReason}`] : []),
@@ -1196,6 +1202,8 @@ export async function createObject(deps: WriteDeps, requested: z.infer<z.ZodObje
 			test: input.test || undefined,
 			override_reason: overrideReason ?? undefined,
 			owner: owner ? { ...owner, linked: ownerResult?.linked } : undefined,
+			// maschinenlesbar: Eigentümer der Einheit ≠ Eigentümer des Projekts (Auftrag 03.12.2026)
+			eigentuemer_abweichend: conflict,
 			contact_person: contactPerson ? { ...contactPerson, linked: contactResult?.linked, note: contactResult?.note } : undefined,
 			coordinates,
 			inherited_from_project: inherited.length ? inherited : undefined,

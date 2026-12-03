@@ -1293,6 +1293,44 @@ describe("create_object / update_object – Team-How-to", () => {
 		expect(mit.task()).toBeUndefined();
 	});
 
+	it("Eigentümer-Prüfung: weicht der Eigentümer der Einheit von dem des Projekts ab, steht das im Ergebnis und in einer eigenen Prüfaufgabe", async () => {
+		// Live 26.11.2026, Projekt 623542 „Logistikpark Unna“: am Projekt „Frasers Property“ (35208811), an den
+		// Einheiten „Frasers Property Industrial“ (17366464) – zwei Firmenkontakte für denselben Eigentümer.
+		type Raw = Record<string, unknown>;
+		const einheit = { industrial_area: 10000, marketing_type: "RENT" as const, project_id: 604473, rs_category: "HALL", rs_type: "INDUSTRY", status_id: 163673, unit_id: "Unit 1" };
+		const kv = new MemoryKV();
+		kv.store.set("review-task:project:604473", "162886001");
+		// Projekt-GET liefert relationships [{internal_name, client_id}] (Form wie live 03.12.2026 an 623542)
+		const mitEigentuemer = { ...PROJECT, relationships: [{ client_id: 222, id: 8216018, internal_name: "owner", name: null }] };
+
+		const w = world(mitEigentuemer);
+		const db = fakeDb();
+		const out = await createObject({ client: w.client, db: db.db, kv: kv.asKV(), now: NOW, sleep, user: USER }, { ...einheit, owner_contact_id: 111 });
+		expect((out.result as Raw).eigentuemer_abweichend).toEqual({
+			einheiten: [{ eigentuemer: [{ id: 111, name: "JJW Hillscheid Grundbesitz GmbH" }], id: 900 }],
+			hinweis: expect.stringMatching(/^Eigentümer weicht vom Projekt ab – Projekt 604473: „Tobias Jung“ \(222\); Einheit 900: „JJW Hillscheid Grundbesitz GmbH“ \(111\)\. .*kann Verknüpfungen nicht entfernen/),
+			projekt: { eigentuemer: [{ id: 222, name: "Tobias Jung" }], id: 604473 },
+		});
+		// trotz bekannter Prüfaufgabe des Projekts eine eigene – mit dem Hinweis; verknüpft wird trotzdem
+		expect((out.result as Raw).review_task).toMatchObject({ id: 4711 });
+		expect(String(w.task()?.body)).toMatch(/Achtung: Eigentümer weicht vom Projekt ab/);
+		expect(w.links).toContain(JSON.stringify({ internal_name: "owner", related_client_id: 111 }));
+		expect(JSON.stringify(db.rows)).toMatch(/Eigentümer weicht vom Projekt ab/);
+		expect((out.result as Raw).fehlgeschlagen).toEqual([]);
+
+		// derselbe Eigentümer wie am Projekt → nichts melden, Prüfaufgabe des Projekts deckt ab
+		const gleich = world({ ...PROJECT, relationships: [{ client_id: 111, internal_name: "owner", name: null }] });
+		const ok = await createObject({ client: gleich.client, db: fakeDb().db, kv: kv.asKV(), now: NOW, sleep, user: USER }, { ...einheit, owner_contact_id: 111 });
+		expect((ok.result as Raw).eigentuemer_abweichend).toBeUndefined();
+		expect((ok.result as Raw).review_task).toEqual({ covered_by: "Prüfaufgabe 162886001 des Projekts 604473" });
+
+		// Projekt ohne Eigentümer oder ohne Verknüpfungsliste → keine Abweichung (nichts zu vergleichen)
+		for (const projekt of [{ ...PROJECT, relationships: [] }, PROJECT]) {
+			const x = await createObject({ client: world(projekt).client, db: fakeDb().db, kv: kv.asKV(), now: NOW, sleep, user: USER }, { ...einheit, owner_contact_id: 111 });
+			expect((x.result as Raw).eigentuemer_abweichend).toBeUndefined();
+		}
+	});
+
 	it("Einheit im Projekt: Adresse, Überschrift, Beschreibung, Lage, Ausstattung, Provision und Koordinaten kommen vom Projekt", async () => {
 		const w = world();
 		const kv = new MemoryKV();

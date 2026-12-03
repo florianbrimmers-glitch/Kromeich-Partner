@@ -23,6 +23,7 @@ import {
 import { scalar } from "../propstack/mappers";
 import { appendNote } from "../propstack/notes";
 import { linkContact, type RelationResult, type RelationRole, relationLine, ROLE_LABEL } from "../propstack/relations";
+import { checkOwners } from "../propstack/owner-check";
 import { CRM_BASE, createReviewTask, rememberProjectReviewTask } from "../review-task";
 import { failuresOf } from "./failures";
 import { beginWrite, finishWrite, writer } from "../write-log";
@@ -583,6 +584,12 @@ export async function setProjectOwner(deps: WriteDeps, input: z.infer<z.ZodObjec
 	const target = input.project_id !== undefined ? { id: input.project_id, type: "project" as const } : { id: input.object_id!, type: "object" as const };
 	const record = asObject(target.type === "project" ? await client.getProject(target.id) : await client.getUnit(target.id));
 	const contact = asObject(await client.getContact(input.contact_id));
+	// Eigentümer-Prüfung (Auftrag Florian, 03.12.2026; Unna 623542): weitere Eigentümer am Ziel, Einheit ↔ Projekt.
+	// Nur melden – verknüpft wird trotzdem.
+	const contactName = scalar(contact.name);
+	const added = { id: input.contact_id, ...(contactName ? { name: String(contactName) } : {}) };
+	const ownerCheck = role === "owner" ? await checkOwners(client, target, record, added) : {};
+	const ownerWarnings = [ownerCheck.conflict?.hinweis, ownerCheck.extra?.hinweis, ownerCheck.note].filter((text): text is string => Boolean(text));
 	const logId = await beginWrite(deps.db, {
 		action: "update",
 		before: null,
@@ -593,7 +600,7 @@ export async function setProjectOwner(deps: WriteDeps, input: z.infer<z.ZodObjec
 		request: { contact_id: input.contact_id, role },
 		tool: "set_project_owner",
 		...writer(user),
-		warnings: [],
+		warnings: ownerWarnings,
 	});
 	const result = await linkContact(client, target, input.contact_id, role);
 	await finishWrite(deps.db, logId, {
@@ -611,6 +618,10 @@ export async function setProjectOwner(deps: WriteDeps, input: z.infer<z.ZodObjec
 			linked: result.linked,
 			already_linked: result.already || undefined,
 			note: result.linked === true ? result.note : (result.note ?? "Verknüpfung nicht bestätigt – bitte in der UI prüfen."),
+			// maschinenlesbar (Auftrag 03.12.2026): Eigentümer von Einheit und Projekt passen nicht zusammen
+			eigentuemer_abweichend: ownerCheck.conflict,
+			weitere_eigentuemer: ownerCheck.extra,
+			eigentuemer_pruefung: ownerCheck.note,
 		},
 	};
 }
