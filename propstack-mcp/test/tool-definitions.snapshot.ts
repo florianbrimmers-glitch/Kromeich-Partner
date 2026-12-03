@@ -24,6 +24,7 @@ export const TOOL_DEFINITIONS: Record<string, string> = {
 	search_contacts: "68a59b5a6acfec1f",
 	search_deals: "9b6add2808357370",
 	search_objects: "b28aae7697f87511",
+	set_deal_stage: "2fee7458f3e5f986",
 	set_project_owner: "91ca453725919014",
 	undo_plan: "6ea3159fcdde8dc9",
 	update_contact: "2e2a455d2b9a8004",

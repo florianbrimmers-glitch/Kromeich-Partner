@@ -186,6 +186,21 @@ export class PropstackClient {
 		return toPage(await this.get("/deal_pipelines"));
 	}
 
+	/**
+	 * GET /v1/client_properties/:id – ein Deal. Nur gelesen 03.12.2026 (Deal 107762250): Antwort {data: {id,
+	 * deal_stage_id, deal_pipeline_id, client_id, property_id, project_id, broker_id, reservation_reason_id, …}};
+	 * unbekannte ID → 404. Der Filter ids= der Liste wirkt dagegen nicht (liefert alle Deals).
+	 */
+	async getDeal(id: number): Promise<unknown> {
+		const raw = await this.get(`/client_properties/${id}`);
+		return raw && typeof raw === "object" && !Array.isArray(raw) && "data" in raw ? (raw as { data: unknown }).data : raw;
+	}
+
+	/** PUT /v1/client_properties/:id (Wrapper client_property, Doku „Deals“) – nur für set_deal_stage. */
+	async updateDeal(id: number, fields: Record<string, unknown>): Promise<unknown> {
+		return this.send("PUT", `/client_properties/${id}`, { client_property: fields });
+	}
+
 	/** GET /v1/groups?entity=… – Merkmale. */
 	async listGroups(entity: GroupEntity): Promise<Page> {
 		return toPage(await this.get(`/groups${buildQuery({ entity })}`));

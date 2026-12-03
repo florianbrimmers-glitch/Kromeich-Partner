@@ -52,7 +52,7 @@ Grundsätze:
   - **Doppelgänger sind nicht „vermietet“:** Ein Datensatz, der einen im Update genannten Standort doppelt führt (Hillwood: „Gommern“ 3063999 = Projekt Möckern), wird nicht auf vermietet gesetzt – der Standort ist ja verfügbar –, sondern gemeldet und archiviert (Aufgabe 159665757 an Lena, 11.11.2026).
   - **Live erprobt am 11.11.2026 (Hillwood, Kontakt 17366591):** 64 Objekte in 17 Projekten, davon 59 über Projekte und 14 direkt verknüpft. Der Abgleich vom 10.11. über die Ortssuche hatte nur 46 Objekte in 13 Projekten erfasst – Oberhausen, Borsdorf, Langenselbold und Ellerau fehlten. Mit Statusfilter zunächst 53 in Vermarktung und 11 abgeschlossen; nach dem Schließen von Langenselbold und Ellerau 45 und 19.
 
-Bewusste Lücken: Ein einzelner Deal per ID und die Kontakt-Status-Liste sind nur in der V2-Doku vorhanden. Deals werden daher über `search_deals` abgerufen, Kontakte lassen sich nicht nach Status gruppieren.
+Bewusste Lücken: Die Kontakt-Status-Liste ist nur in der V2-Doku vorhanden – Kontakte lassen sich nicht nach Status gruppieren. Einen einzelnen Deal per ID liefert entgegen der früheren Annahme auch V1 (`GET /v1/client_properties/:id`, nur gelesen 03.12.2026); genutzt wird das nur von `set_deal_stage`, `search_deals` bleibt, wie es ist. Der Filter `ids=` der Deal-Liste wirkt nicht (liefert alle Deals).
 
 ## Schreib-Tools (Phase 3)
 
@@ -531,6 +531,21 @@ Anlass: Unna 623542 (Befund oben) – am Projekt ein anderer Frasers-Firmenkonta
 - **Kosten:** Namen nur bei einer Abweichung (höchstens 5 Anfragen). Am Projekt je Einheit eine Anfrage, höchstens 10 – die Einheitenliste liefert keine Verknüpfungen, nur der Einzel-GET (nur gelesen 03.12.2026: Einheit 6581028 mit `new=1`, Projekt 623542). Ein Lesefehler bricht das Verknüpfen nie ab.
 - **Nicht abgedeckt:** wer den Eigentümer in der Propstack-Oberfläche setzt, bekommt keine Meldung. Und die Prüfung findet nur Widersprüche – wird überall derselbe falsche Kontakt gewählt, fällt das nicht auf. Die Ursache (doppelte Firmenkontakte) beseitigt nur die Bestandspflege.
 - Werkzeugbeschreibungen unverändert – nichts neu zu erlauben.
+- **Stand der Abnahme v0.19.0 (03.12.2026, 10:03 Uhr):** ausgeliefert, Lauf 70 erfolgreich (Rauchtests grün). Im Echtbetrieb noch nicht beobachtet – Beleg ist der erste Aufruf, der eine Abweichung meldet.
+
+### Deal-Phase ändern: `set_deal_stage` (ab v0.20.0, Auftrag Florian 03.12.2026)
+
+Anlass: Florian wollte einen Deal auf „Besichtigung durchgeführt“ setzen – bis v0.19.0 konnte der Connector Deals nur lesen.
+
+- **Was es tut:** genau ein Feld, die Phase (`deal_stage_id`), per `PUT /v1/client_properties/:id` (Wrapper `client_property`, Doku „Deals“). Vorher wird der Deal einzeln gelesen (Antwort `{data: {…}}`, unbekannte ID 404 – nur gelesen 03.12.2026), danach gegengelesen. Übernimmt Propstack die Phase nicht, ist das ein Fehler, kein Erfolg mit Fußnote. Die alte Phase steht im Write-Log (`entity: deal`) und im Ergebnis (`stage_before`, `undo` = der Aufruf zum Zurücksetzen).
+- **Abgewiesen:** Phasen einer anderen Pipeline (die Meldung nennt die setzbaren Phasen der Pipeline des Deals); Abschluss-Phasen (Chance 1.0) und Absage-Phasen; Deals, die schon so stehen oder einen Absagegrund (`reservation_reason_id`) haben. Grund: Der Abschluss ist eine Marktentscheidung mit Folgen fürs Objekt, eine Absage gehört zu einem Absagegrund – beides macht ein Mensch in Propstack. Die Absage wird am Namen erkannt, nicht an der Chance: „Vorauswahl“ in „300 Mieter“ hat dieselbe Chance 0.05 wie „Absage“.
+- **Nur für Menschen:** nicht im Service-Zugang (Objekte-Handler).
+- **Probebetrieb (`DEAL_STAGE_TEST_ONLY` in `src/tools/deal-tools.ts`):** Bis zur Freigabe durch Florian arbeitet das Tool nur an Test-Deals – Kontakt und (falls vorhanden) Objekt mit Merkmal `MCP-TEST`; was sich nicht lesen lässt, zählt als fehlend. Grund: Die Doku sagt weder, ob Propstack die Phase über die Schnittstelle annimmt, noch, was eine Phasenänderung auslöst (Aktivität, Automatisierung, E-Mail an den Kontakt). Der Schalter steht nicht im Wortlaut des Tools – Umschalten kostet keine Erlaubnis.
+- **Phasen live (nur gelesen 03.12.2026):** 10 Pipelines; `position` ist überall 0, die Liste kommt nach Chance sortiert. Die Namen unterscheiden sich je Pipeline: „Besichtigung durchgeführt“ heißt in „300 Mieter“ „Besichtigung stattgefunden Vermietung“ (279520), in „200 Lingen“ „Besichtigung stattgefunden“ (526089), in „300 Leverkusen“ „Besichtigung / Besprechung stattgefunden“ (483412), in Kaltenkirchen „Besichtigung erfolgt“ (449753). Kaltenkirchen hat keine Phase mit Chance 1.0.
+- **Kosten:** 6–8 Anfragen (Deal, Pipelines, Kontakt, Objekt, im Probebetrieb zwei Merkmal-Listen, Speichern, Gegenlesen).
+- **Tests:** 17 Fälle in `test/deal-tools.test.ts`; Gegenprobe mit 16 eingebauten Fehlern (Pipeline-, Abschluss-, Absage- und Probebetriebsprüfung, Gegenlesen, Write-Log, Wrapper) – alle gefunden.
+- **Offen – Beleg steht aus:** erster Schreibtest an einem Test-Deal (Kontakt 38363861, Objekt 6375202, Pipeline „300 Mieter“; anlegen kann ihn nur ein Mensch in der Oberfläche). Erst danach `DEAL_STAGE_TEST_ONLY = false`.
+- Neues Tool: einmal „Immer erlauben“ in den Organisationseinstellungen. Die vorhandenen Tools sind unverändert.
 
 ### Ausnahme: Oguzhan schreibt unter Lenas Propstack-Nutzer (ab v0.13.0, Entscheidung Florian 20.11.2026)
 
