@@ -10,6 +10,7 @@ import { identityInfo, recheckOnRefresh, type Props } from "./auth/session";
 import { ACCESS_TOKEN_TTL_SECONDS } from "./config";
 import { GoogleHandler } from "./google-handler";
 import { handleImageUpload } from "./image-upload";
+import { handleDocumentUpload } from "./document-upload";
 import { PropstackClient } from "./propstack-client";
 import { serviceAccess } from "./service-access";
 import { registerReadTools, registerWriteTools, runTool, type ToolContext } from "./tools/register";
@@ -19,7 +20,7 @@ import { purgeOldWriteLog } from "./write-log";
 export class PropstackMCP extends McpAgent<Env, Record<string, never>, Props> {
 	server = new McpServer({
 		name: "Propstack MCP – Kromeich",
-		version: "0.20.1",
+		version: "0.21.0",
 	});
 
 	async init() {
@@ -80,6 +81,8 @@ export default {
 	fetch: async (request: Request, env: Env, ctx: ExecutionContext) => {
 		// Bild-Upload per Einmal-Adresse aus image_upload_url – das Token in der URL ist die Berechtigung.
 		if (new URL(request.url).pathname.startsWith("/upload/images/")) return handleImageUpload(request, env);
+		// Dokument-Upload per Einmal-Adresse aus document_upload_url (immer intern) – ebenso über das Token berechtigt.
+		if (new URL(request.url).pathname.startsWith("/upload/documents/")) return handleDocumentUpload(request, env);
 		// Service-Zugang (objekte-handler): nur „Bearer svc.…“ an /mcp. Alles andere – auch ungültige Service-Tokens –
 		// geht unverändert an den OAuth-Provider, der wie bisher mit 401 antwortet.
 		const service = await serviceAccess(request, env, {
