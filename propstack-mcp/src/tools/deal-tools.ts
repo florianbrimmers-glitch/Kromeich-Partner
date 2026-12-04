@@ -24,6 +24,12 @@ import { groupIdsOf, TEST_TAG, type WriteDeps } from "./write-tools";
  */
 export const DEAL_STAGE_TEST_ONLY = true;
 
+/**
+ * Einzelne echte Deals als Probe freigegeben (CLAUDE.md: „dann ein Datensatz als Probe, zurücklesen“). Florian,
+ * 04.12.2026: „Teste das jetzt daran. Ich kann das ja überprüfen“ – Cosco ↔ Rheine (Logicor), Deal 107762250.
+ */
+export const PROBE_DEALS: ReadonlySet<number> = new Set([107762250]);
+
 type Raw = Record<string, unknown>;
 
 export const setDealStageInput = {
@@ -145,7 +151,7 @@ export async function setDealStage(
 
 	const contact = await party(positiveId(deal.client_id), (contactId) => client.getContact(contactId));
 	const object = await party(positiveId(deal.property_id), (objectId) => client.getUnit(objectId));
-	if (deps.testOnly ?? DEAL_STAGE_TEST_ONLY) await assertTestDeal(client, dealId, contact, object);
+	if ((deps.testOnly ?? DEAL_STAGE_TEST_ONLY) && !PROBE_DEALS.has(dealId)) await assertTestDeal(client, dealId, contact, object);
 
 	const base = {
 		deal_id: dealId,

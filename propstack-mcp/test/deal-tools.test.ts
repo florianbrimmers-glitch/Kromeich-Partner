@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type Page, PropstackClient, PropstackError } from "../src/propstack-client";
 import { stageIndex } from "../src/propstack/mappers";
-import { DEAL_STAGE_TEST_ONLY, finalStage, setDealStage, stageChoices } from "../src/tools/deal-tools";
+import { DEAL_STAGE_TEST_ONLY, finalStage, PROBE_DEALS, setDealStage, stageChoices } from "../src/tools/deal-tools";
 import { SERVICE_TOOLS } from "../src/tools/service-rules";
 
 // Deal-Phase ändern (Auftrag Florian, 03.12.2026: „Ich wollte einen Deal auf Besichtigung durchgeführt setzen“).
@@ -192,6 +192,22 @@ describe("set_deal_stage – Deal-Phase ändern (Auftrag 03.12.2026)", () => {
 			expect(wrote(), what).toBe(false);
 			expect(db.rows, what).toHaveLength(0);
 		}
+	});
+
+	it("Probe am echten Deal (Freigabe Florian 04.12.2026): nur Deal 107762250 kommt ohne Merkmal durch", async () => {
+		expect([...PROBE_DEALS]).toEqual([107762250]);
+		const real: WorldOptions = {
+			contact: { groups: [{ id: 409478, name: "Mietinteressent" }], id: 37297673, name: "Charlie Qu (COSCO SHIPPING Lines (Germany) GmbH)" },
+			object: { group_ids: [], id: 2778066, name: "Unit 1 + 2", property_groups: [] },
+		};
+		const probe = world({ ...real, deal: { client_id: 37297673, id: 107762250, property_id: 2778066 } });
+		const out = await setDealStage({ client: probe.client, db: fakeDb().db, user: USER }, { deal_id: 107762250, stage_id: 279520 });
+		expect(out.result).toMatchObject({ changed: true, contact: { id: 37297673 }, deal_id: 107762250, read_back: "bestätigt" });
+		expect(probe.calls.some((call) => call.method === "listGroups")).toBe(false);
+		// jeder andere echte Deal bleibt gesperrt
+		const other = world({ ...real, deal: { client_id: 37297673, property_id: 2778066 } });
+		await expect(setDealStage({ client: other.client, db: fakeDb().db, user: USER }, TO_VIEWED)).rejects.toThrow(/^Probebetrieb: .*Deal 900001: Kontakt 37297673 ohne Merkmal MCP-TEST, Objekt 2778066 ohne Merkmal MCP-TEST/);
+		expect(other.wrote()).toBe(false);
 	});
 
 	it("Deal ohne Objekt (nur Projekt): im Probebetrieb reicht der Testkontakt; das Ergebnis nennt das Projekt", async () => {
