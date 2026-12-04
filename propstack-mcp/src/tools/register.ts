@@ -40,6 +40,7 @@ import {
 	updateObjectInput,
 } from "./write-tools";
 import { imageUploadUrl, imageUploadUrlInput } from "../image-upload";
+import { documentUploadUrl, documentUploadUrlInput } from "../document-upload";
 import { applyPlan, MAX_PLAN_ITEMS, planBulk, planBulkInput, planIdInput, undoPlan } from "./bulk-tools";
 import {
 	addImages,
@@ -357,6 +358,13 @@ export function registerWriteTools(server: McpServer, ctx: ToolContext): void {
 		imageUploadUrlInput,
 		false,
 		imageUploadUrl,
+	);
+	register(
+		"document_upload_url",
+		"Dokument (PDF) als DATEI intern an ein Objekt, Projekt oder einen Kontakt hängen (Claude Code / Cowork), z. B. ein Mietangebot: liefert eine Einmal-Upload-Adresse (15 min gültig, genau ein Dokument, an dich, dieses Ziel und den Titel gebunden). Danach die Datei selbst hochladen: curl -sS -F \"document[doc]=@datei.pdf\" \"<upload_url>\". Das Dokument wird immer intern angelegt – privat, nicht im Exposé, nicht auf der Landing Page, kein Grundriss; der Connector liest das nach dem Hochladen gegen. Öffentlich machen geht nur in Propstack. title ist der Name in Propstack, kein Dateiname. Nur PDF, max. 10 MB. An Deals lassen sich in Propstack keine Dokumente hängen – dann an Objekt oder Kontakt. Die curl-Antwort nennt die Dokument-ID und read_back; dem Nutzer melden.",
+		documentUploadUrlInput,
+		false,
+		documentUploadUrl,
 	);
 	register(
 		"create_task",

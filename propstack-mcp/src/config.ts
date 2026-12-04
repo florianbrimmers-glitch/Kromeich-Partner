@@ -50,3 +50,8 @@ export const PUBLIC_BASE_URL = "https://propstack-mcp.kromeichpartner.workers.de
 export const IMAGE_UPLOAD_TTL_SECONDS = 15 * 60;
 export const IMAGE_UPLOAD_MAX_FILES = 20;
 export const IMAGE_UPLOAD_MAX_BYTES = 15 * 1024 * 1024;
+
+// Dokument-Upload per Einmal-Adresse (document_upload_url): ein Dokument je Adresse. Propstack nimmt die Datei nur als
+// Base64 im JSON – der Worker kodiert sie selbst; die Grenze hält Speicher und Rechenzeit klein.
+export const DOCUMENT_UPLOAD_TTL_SECONDS = 15 * 60;
+export const DOCUMENT_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;

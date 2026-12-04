@@ -368,6 +368,31 @@ export class PropstackClient {
 		});
 	}
 
+	/**
+	 * POST /v1/documents (Wrapper document, Doku „Dokumente“, gelesen 04.12.2026): Datei als Base64 in doc, Ziel
+	 * property_id | project_id | client_id (nur eins). Die Antwort beschreibt die Doku nicht.
+	 */
+	async createDocument(document: Record<string, unknown>): Promise<unknown> {
+		return this.send("POST", "/documents", { document });
+	}
+
+	/** GET /v1/documents/:id – zum Gegenlesen eines gerade angelegten Dokuments. */
+	async getDocument(id: number): Promise<unknown> {
+		return this.get(`/documents/${id}`);
+	}
+
+	/** GET /v1/documents?property=…|project=…|client=… – laut Doku {documents: [...], meta: {total_count}}. */
+	async listDocuments(query: Query): Promise<Page> {
+		const raw = await this.get(`/documents${buildQuery(query)}`);
+		const documents = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as { documents?: unknown }).documents : undefined;
+		return toPage(Array.isArray(documents) ? { data: documents, meta: (raw as { meta?: unknown }).meta } : raw);
+	}
+
+	/** PUT /v1/documents/:id (Wrapper document) – nur, um die Schalter für „intern“ nachzusetzen. */
+	async updateDocument(id: number, document: Record<string, unknown>): Promise<unknown> {
+		return this.send("PUT", `/documents/${id}`, { document });
+	}
+
 	/** POST /v1/tasks (Wrapper task) – Prüfaufgaben und create_task. Antwort laut Doku: {id, activity_id}. */
 	async createTask(task: Record<string, unknown>): Promise<unknown> {
 		return this.send("POST", "/tasks", { task });
