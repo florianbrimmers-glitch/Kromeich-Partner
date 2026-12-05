@@ -18,17 +18,12 @@ import { groupIdsOf, TEST_TAG, type WriteDeps } from "./write-tools";
 // - Nur für Menschen: steht nicht in SERVICE_TOOLS (Objekte-Handler).
 
 /**
- * Probebetrieb: bis Florian nach dem ersten Test freigibt, nur Test-Deals – Kontakt und (falls vorhanden) Objekt mit dem
- * Merkmal MCP-TEST. Steht bewusst nicht in der Werkzeugbeschreibung: das Umschalten ändert den Wortlaut nicht, die
- * gespeicherte Erlaubnis bleibt.
+ * Probebetrieb: true = nur Test-Deals (Kontakt und, falls vorhanden, Objekt mit Merkmal MCP-TEST). Freigegeben von Florian
+ * am 05.12.2026 nach der Probe am echten Cosco-Deal 107762250 (04.12.2026: Phase übernommen, alle übrigen Felder
+ * unverändert, in der Oberfläche unter „Mietangebot“ bestätigt). Bei Problemen hier wieder auf true – der Schalter steht
+ * nicht in der Werkzeugbeschreibung, Umschalten kostet keine Erlaubnis.
  */
-export const DEAL_STAGE_TEST_ONLY = true;
-
-/**
- * Einzelne echte Deals als Probe freigegeben (CLAUDE.md: „dann ein Datensatz als Probe, zurücklesen“). Florian,
- * 04.12.2026: „Teste das jetzt daran. Ich kann das ja überprüfen“ – Cosco ↔ Rheine (Logicor), Deal 107762250.
- */
-export const PROBE_DEALS: ReadonlySet<number> = new Set([107762250]);
+export const DEAL_STAGE_TEST_ONLY = false;
 
 type Raw = Record<string, unknown>;
 
@@ -151,7 +146,7 @@ export async function setDealStage(
 
 	const contact = await party(positiveId(deal.client_id), (contactId) => client.getContact(contactId));
 	const object = await party(positiveId(deal.property_id), (objectId) => client.getUnit(objectId));
-	if ((deps.testOnly ?? DEAL_STAGE_TEST_ONLY) && !PROBE_DEALS.has(dealId)) await assertTestDeal(client, dealId, contact, object);
+	if (deps.testOnly ?? DEAL_STAGE_TEST_ONLY) await assertTestDeal(client, dealId, contact, object);
 
 	const base = {
 		deal_id: dealId,
