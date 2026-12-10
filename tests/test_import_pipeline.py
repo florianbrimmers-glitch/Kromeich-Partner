@@ -97,6 +97,33 @@ def _kontakt(email, **kw):
     return ContactData(email=email, **felder)
 
 
+# --- Unterkontakt (live 09./10.12.2026): Propstack lehnt die Anlage ab, die Prüfung vorab sah nichts ---
+
+def test_unterkontakt_ist_kein_fehler_sondern_vorhanden(monkeypatch):
+    from src.propstack_client import BEREITS_VORHANDEN
+    welt = _Welt(monkeypatch, [_mail("tj@pprheinland.de", message_id="m1"), _mail("tj@pprheinland.de", message_id="m2")],
+                 kontakte={"tj@pprheinland.de": _kontakt("tj@pprheinland.de")},
+                 anlage=lambda c: {BEREITS_VORHANDEN: "tj@pprheinland.de ist bereits als Unterkontakt bei Kontakt Christian Weber hinterlegt"})
+    report = main.run_pipeline()
+
+    assert report.errors == []
+    assert [r.email for r in report.contacts_skipped_duplicate] == ["tj@pprheinland.de"]
+    assert report.contacts_created == [] and welt.verknuepft == []
+    assert welt.aufrufe.count("anlegen:tj@pprheinland.de") == 1   # zweite Mail: Session-Duplikat
+
+
+def test_visitenkarte_unterkontakt_ist_kein_fehler(monkeypatch):
+    from src.propstack_client import BEREITS_VORHANDEN
+    karte = ContactData(email="tj@pprheinland.de", first_name="T", last_name="J")
+    slack_import, aufrufe = _karten_welt(monkeypatch, [{"text": ""}], [(b"k1", "image/jpeg")], {b"k1": karte})
+    monkeypatch.setattr(slack_import, "create_contact",
+                        lambda c, g=None, quelle="": {BEREITS_VORHANDEN: "ist bereits als Unterkontakt bei Kontakt X hinterlegt"})
+    report = slack_import.run_pipeline()
+
+    assert report.errors == [] and report.contacts_created == []
+    assert len(report.contacts_skipped_duplicate) == 1
+
+
 # --- Reihenfolge: erst prüfen, dann die teuren Aufrufe ----------------------------
 
 def test_bekannter_absender_kostet_keinen_ki_aufruf(monkeypatch):

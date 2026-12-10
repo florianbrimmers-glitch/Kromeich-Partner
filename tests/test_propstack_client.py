@@ -298,3 +298,29 @@ def test_dublettenpruefung_gibt_nach_drei_versuchen_auf(monkeypatch):
     monkeypatch.setattr(ps.httpx, "get", lambda url, **kw: aufrufe.append(1) or _Resp({}, status_code=503))
     assert ps.check_duplicate("a@b.de") is None
     assert len(aufrufe) == 3
+
+
+# --- Adresse steckt als Unterkontakt bei einer anderen Person (live 09./10.12.2026) ---
+# Die Dublettenprüfung GET /contacts?email= findet Unterkontakte nicht; die Anlage scheiterte
+# zwei Tage hintereinander mit genau dieser Antwort und machte den Lauf rot.
+
+class _Fehler400:
+    status_code = 400
+    text = '{"errors":["tj@pprheinland.de ist bereits als Unterkontakt bei Kontakt Christian Weber hinterlegt"]}'
+
+    def raise_for_status(self):
+        raise httpx.HTTPStatusError("400", request=None, response=self)
+
+
+def test_create_contact_unterkontakt_gilt_als_vorhanden(monkeypatch):
+    monkeypatch.setattr(ps.httpx, "post", lambda url, **kw: _Fehler400())
+    ergebnis = ps.create_contact(ContactData(email="tj@pprheinland.de", first_name="T", last_name="J"))
+    assert ergebnis and "Unterkontakt" in ergebnis[ps.BEREITS_VORHANDEN]
+    assert "id" not in ergebnis
+
+
+def test_create_contact_anderer_400_bleibt_fehler(monkeypatch):
+    class _Anders(_Fehler400):
+        text = '{"errors":["E-Mail ist ungültig"]}'
+    monkeypatch.setattr(ps.httpx, "post", lambda url, **kw: _Anders())
+    assert ps.create_contact(ContactData(email="x@y.de", first_name="X", last_name="Y")) is None
