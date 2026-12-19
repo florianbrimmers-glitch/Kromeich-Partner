@@ -17,7 +17,13 @@ from .models import (
 from .gmail_client import search_recent_emails
 from .contact_extractor import extract_contact, categorize_contact
 from .apollo_client import enrich_contact, apply_enrichment, starte_lauf as apollo_starte_lauf
-from .propstack_client import check_duplicate, create_contact, find_or_create_company, link_contact_to_company
+from .propstack_client import (
+    BEREITS_VORHANDEN,
+    check_duplicate,
+    create_contact,
+    find_or_create_company,
+    link_contact_to_company,
+)
 from .slack_client import send_summary
 from . import problems
 
@@ -189,6 +195,15 @@ def run_pipeline() -> PipelineReport:
                         error="Propstack create failed",
                     )
                     report.errors.append(result)
+                    continue
+                if propstack_result.get(BEREITS_VORHANDEN):
+                    # Unterkontakt einer anderen Person – die Prüfung vorab sieht das nicht
+                    processed_emails.update({contact.email, email_data.sender_email})
+                    bekannt[contact.email] = bekannt[email_data.sender_email] = True
+                    report.contacts_skipped_duplicate.append(
+                        ContactResult(email=contact.email, name=name, status=ContactStatus.SKIPPED_DUPLICATE)
+                    )
+                    logger.info("Übersprungen (Unterkontakt in Propstack): %s", contact.email)
                     continue
 
                 person_id = propstack_result.get("id")

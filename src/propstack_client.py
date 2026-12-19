@@ -406,6 +406,10 @@ def _clean_phone(number: str, country: str | None) -> str:
     return clean
 
 
+# Schlüssel im Rückgabewert von create_contact, wenn Propstack die Adresse schon kennt.
+BEREITS_VORHANDEN = "bereits_vorhanden"
+
+
 def create_contact(
     contact: ContactData,
     group_ids: list[str] | None = None,
@@ -473,6 +477,13 @@ def create_contact(
         logger.info("Created contact in Propstack: %s (%s)", name, contact.email)
         return result
     except httpx.HTTPStatusError as e:
+        text = e.response.text if e.response is not None else ""
+        if e.response is not None and e.response.status_code == 400 and "bereits als Unterkontakt" in text:
+            # Die Adresse steht als Unterkontakt bei einer anderen Person. Die Dublettenprüfung
+            # (GET /contacts?email=) findet Unterkontakte nicht, Propstack lehnt die Anlage ab.
+            # Das ist keine Störung, sondern „schon da“ (live 09./10.12.2026).
+            logger.info("Bereits als Unterkontakt in Propstack: %s – %s", contact.email, text)
+            return {BEREITS_VORHANDEN: text}
         logger.error(
             "Propstack create contact failed for %s: %s - %s",
             contact.email,

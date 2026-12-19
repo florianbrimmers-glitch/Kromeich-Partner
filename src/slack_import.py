@@ -29,6 +29,7 @@ from .contact_extractor import (
 )
 from .apollo_client import enrich_contact, apply_enrichment, starte_lauf as apollo_starte_lauf
 from .propstack_client import (
+    BEREITS_VORHANDEN,
     check_duplicate,
     check_duplicate_by_name,
     create_contact,
@@ -180,6 +181,17 @@ def run_pipeline() -> PipelineReport:
                             status=ContactStatus.ERROR,
                             error="Propstack create failed",
                         ))
+                        continue
+                    if propstack_result.get(BEREITS_VORHANDEN):
+                        # Unterkontakt einer anderen Person – die Prüfung vorab sieht das nicht
+                        processed_emails.add(dedup_key)
+                        report.contacts_skipped_duplicate.append(ContactResult(
+                            email=contact.email,
+                            name=name,
+                            company=contact.company,
+                            status=ContactStatus.SKIPPED_DUPLICATE,
+                        ))
+                        logger.info("Übersprungen (Unterkontakt in Propstack): %s", contact.email or name)
                         continue
 
                     person_id = propstack_result.get("id")
