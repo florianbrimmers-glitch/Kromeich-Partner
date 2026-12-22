@@ -9,6 +9,7 @@ export const TOOL_DEFINITIONS: Record<string, string> = {
 	create_contact: "6c7527bfddacd71e",
 	create_object: "583382da1d69412d",
 	create_project: "e8c30b13d15e8541",
+	create_search_profile: "0b892217df4559fb",
 	create_task: "b60da91fc5b63afb",
 	dashboard_daten: "3a473e7f9e04ace9",
 	document_upload_url: "5c37378c99ccd37f",
