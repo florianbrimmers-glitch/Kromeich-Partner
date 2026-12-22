@@ -78,6 +78,9 @@ Alles hier ist an Live-Antworten geprüft (zuletzt 20.11.2026). Bei Zweifeln neu
   und `bezug_datum`; der Text gilt, das Datum ist oft alt. „Lagerfläche verfügbar“ ist Freitext und kann weit
   unter „Lagerfläche“ liegen.
 - Die Kontaktsuche `q=` verlangt jedes Wort; `POST /v1/contacts` führt über die E-Mail zusammen.
+- `GET /v1/contacts?email=` findet keine Unterkontakte. Steht die Adresse als Unterkontakt bei einer
+  anderen Person, lehnt `POST /v1/contacts` mit 400 ab („… ist bereits als Unterkontakt bei Kontakt X
+  hinterlegt“). Der Import zählt das als „schon vorhanden“, nicht als Fehler (Import-Läufe 09./10.12.2026).
 - Firmen und Verknüpfungen gehen nur über V2 (zweiter Schlüssel).
 
 Feste Nummern: Objekt-Status 163672 Akquise · 163673 Vorbereitung · 163674 Vermarktung · 163675 Reserviert ·

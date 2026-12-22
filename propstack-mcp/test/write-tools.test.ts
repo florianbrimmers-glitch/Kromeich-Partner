@@ -15,6 +15,7 @@ import {
 	personName,
 } from "../src/propstack/dedupe";
 import { type Page, type PropstackClient, PropstackError, type Query } from "../src/propstack-client";
+import { MemoryKV } from "./helpers";
 import { createContact, createObject, notApplied, updateContact, updateObject, validateCustomFields } from "../src/tools/write-tools";
 
 const page = (rows: Record<string, unknown>[]): Page => ({ rows, total: rows.length });
@@ -674,6 +675,8 @@ describe("create_object / update_object", () => {
 		house_number: "99",
 		marketing_type: "RENT" as const,
 		rs_type: "INDUSTRY",
+		// Pflicht seit v0.15.0; Vorbereitung lässt das Objekt inaktiv
+		status_id: 163673,
 		street: "Schlebuscher Straße",
 		title: "Logistikhalle in (51) Leverkusen",
 		unit_id: "Unit 9",
@@ -944,10 +947,13 @@ describe("create_object / update_object", () => {
 	it("Einheit im Projekt: keine eigene Prüfaufgabe, solange alles übernommen wurde", async () => {
 		const unit = fakeUnit();
 		const { client, calls } = fakeClient(unit.impl);
-		const out = await createObject({ client, db: fakeDb().db, now: NOW, sleep, user: USER }, { ...input, project_id: 603710 });
+		// die Prüfaufgabe des Projekts ist bekannt (create_project merkt sie sich)
+		const kv = new MemoryKV();
+		kv.store.set("review-task:project:603710", "159643494");
+		const out = await createObject({ client, db: fakeDb().db, kv: kv.asKV(), now: NOW, sleep, user: USER }, { ...input, project_id: 603710 });
 		expect(out.result).toMatchObject({
 			inherited_from_project: ["location_note", "furnishing_note"],
-			review_task: { covered_by: "Prüfaufgabe des Projekts 603710" },
+			review_task: { covered_by: "Prüfaufgabe 159643494 des Projekts 603710" },
 		});
 		expect(unit.posted()).toMatchObject({ furnishing_note: "- 10 Rampen\n- LED", location_note: "Direkt an der A48." });
 		expect(calls.some((c) => c.method === "createTask")).toBe(false);
@@ -1058,8 +1064,7 @@ describe("create_object / update_object", () => {
 					bemerkung: expect.stringMatching(/^Alte Bemerkung\n\nErgänzt über Claude .* am 2026-10-14\.\nEigentümer will 6 €\/m²$/),
 					// „Bezug“ folgt „Verfügbar ab“
 					bezug: "vermietet",
-					lagerflache: 5000,
-					lagerflache_gesamt: 5000,
+					// nur die „verfügbar“-Variante – Gesamt-Varianten bleiben beim Schließen unberührt (seit v0.15.0)
 					lagerflache_verfugbar: "5.000 m² (vermietet)",
 					status_logistik: "Inaktiv",
 				},
@@ -1071,6 +1076,70 @@ describe("create_object / update_object", () => {
 		expect((out.result as { changed: string[] }).changed).toEqual(expect.arrayContaining(["rented", "status_id", "free_from", "bemerkung (angehängt)", "custom_fields.lagerflache_verfugbar"]));
 		expect((out.result as { not_applied?: string[] }).not_applied).toBeUndefined();
 		expect(JSON.parse(rows[0][7] as string)).toMatchObject({ custom_fields: { bemerkung: "Alte Bemerkung" }, free_from: "nicht lesbar", rented: null, status_id: 163674 });
+	});
+
+	it("update_object: Schließen und Wiederöffnen ändern keine Gesamtflächen – nur die „verfügbar“-Felder (Befund Stresstest 20.11.2026)", async () => {
+		// Am 20.11.2026 bekamen drei Einheiten beim Schließen eine kleinere „Gebäudefläche gesamt“: Der Connector kopierte die
+		// Standardflächen auch in die Gesamt-Varianten, obwohl nur Status und „vermietet“ geändert wurden. Bei Altbeständen
+		// weichen beide oft voneinander ab.
+		const unit = fakeUnit();
+		Object.assign(unit.stored, { industrial_area: 5000, marketing_type: "RENT", property_status_id: 163674, rented: false, title: "ALT1", total_floor_space: 5000, usable_floor_space: 300 });
+		const gesamt = { buroflache: 350, gebaudeflache_gesamt: 5600, lagerflache: 5200, lagerflache_gesamt: 5200 };
+		Object.assign(unit.custom, { ...gesamt, gebaudeflache_verfugbar: 5600, lagerflache_verfugbar: "5.200 m²" });
+		const { client } = fakeClient(unit.impl);
+		const deps = { client, db: fakeDb().db, now: NOW, sleep, user: USER };
+		const geschrieben = (von: number) =>
+			unit.puts.slice(von).flatMap((p) => Object.keys((p as { partial_custom_fields?: Record<string, unknown> }).partial_custom_fields ?? {}));
+
+		const zu = await updateObject(deps, { id: 900, rented: true, status_id: 163676 });
+		for (const key of Object.keys(gesamt)) expect(geschrieben(0), key).not.toContain(key);
+		expect(unit.custom).toMatchObject({ ...gesamt, lagerflache_verfugbar: "5.000 m² (vermietet)", status_logistik: "Inaktiv" });
+		// Zahlenfeld „verfügbar“ bekommt keinen „(vermietet)“-Text – es bleibt, wie es ist
+		expect(unit.custom.gebaudeflache_verfugbar).toBe(5600);
+		expect((zu.result as { changed: string[] }).changed.filter((c) => c.includes("gesamt") || /\.(lagerflache|buroflache)$/.test(c))).toEqual([]);
+
+		// wieder verfügbar: die „verfügbar“-Felder bekommen die gespeicherte Fläche, die Gesamt-Varianten bleiben
+		const vorher = unit.puts.length;
+		await updateObject(deps, { free_from: "sofort", id: 900, rented: false, status_id: 163674 });
+		for (const key of Object.keys(gesamt)) expect(geschrieben(vorher), key).not.toContain(key);
+		expect(unit.custom).toMatchObject({ ...gesamt, gebaudeflache_verfugbar: 5000, lagerflache_verfugbar: "5.000 m²" });
+
+		// wer eine Fläche ausdrücklich setzt, bekommt wie bisher alle Varianten nachgezogen
+		await updateObject(deps, { id: 900, industrial_area: 5000 });
+		expect(unit.custom).toMatchObject({ lagerflache: 5000, lagerflache_gesamt: 5000 });
+	});
+
+	it("Service-Zugang (objekte-handler): immer Vorbereitung, nie aktiv – Vermerk und Write-Log nennen Ablauf und Auftrag", async () => {
+		// Auftrag Florian, 25.11.2026: Objekte aus dem GitHub-Workflow „Objekte Handler“ bleiben inaktiv, bis ein Mensch sie prüft
+		const unit = fakeUnit();
+		const { client } = fakeClient(unit.impl);
+		const { db, rows } = fakeDb();
+		const service = { ...USER, auftrag: "1764099999.123456", service: "objekte-handler" };
+		const out = await createObject({ client, db, now: NOW, sleep, user: service }, { ...input, active: true, industrial_area: 5000, status_id: 163674 });
+		expect(unit.stored.property_status_id).toBe(163673);
+		expect(unit.custom).toMatchObject({ aktiv: [8], status_logistik: "Inaktiv" });
+		expect(out.result).toMatchObject({
+			broker: "Florian Brimmers",
+			created: true,
+			link: "https://crm.propstack.de/app/portfolio/properties/900",
+			service_hinweise: [expect.stringMatching(/163674 durch 163673 Vorbereitung ersetzt/), expect.stringMatching(/active: true nicht übernommen/)],
+		});
+		expect(String(unit.custom.bemerkung)).toMatch(/^Angelegt über Claude \(objekte-handler, Slack 1764099999\.123456\) für Florian Brimmers am 2026-10-14\./);
+		// Write-Log: Ablauf und Auftrag in den beiden letzten Spalten – bei jedem Eintrag (Objekt und Prüfaufgabe)
+		expect(rows.length).toBeGreaterThan(0);
+		for (const row of rows) expect(row.slice(-2)).toEqual(["objekte-handler", "1764099999.123456"]);
+		// mit dem richtigen Status: kein Hinweis
+		const ruhig = await createObject({ client: fakeClient(fakeUnit().impl).client, db: fakeDb().db, now: NOW, sleep, user: service }, { ...input, industrial_area: 5000 });
+		expect(ruhig.result).not.toHaveProperty("service_hinweise", expect.anything());
+
+		// Mensch: Status und Aktiv wie angegeben, Vermerk wie bisher, Write-Log ohne Ablauf
+		const mensch = fakeUnit();
+		const menschDb = fakeDb();
+		await createObject({ client: fakeClient(mensch.impl).client, db: menschDb.db, now: NOW, sleep, user: USER }, { ...input, active: true, industrial_area: 5000, status_id: 163674 });
+		expect(mensch.stored.property_status_id).toBe(163674);
+		expect(mensch.custom).toMatchObject({ status_logistik: "Aktiv" });
+		expect(String(mensch.custom.bemerkung)).toMatch(/^Angelegt über Claude \(Propstack MCP\) von Florian Brimmers am 2026-10-14\./);
+		for (const row of menschDb.rows) expect(row.slice(-2)).toEqual([null, null]);
 	});
 
 	it("update_object: zieht fehlende Flächen-Varianten auch bei unveränderter Standardfläche nach", async () => {
@@ -1106,7 +1175,7 @@ describe("create_object / update_object", () => {
 
 describe("create_object / update_object – Team-How-to", () => {
 	const sleep = async () => {};
-	const standalone = { city: "Herford", house_number: "8", marketing_type: "RENT" as const, rs_type: "INDUSTRY", street: "Röntgenstraße", title: "Logistikhalle in (32) Herford", zip_code: "32052" };
+	const standalone = { city: "Herford", house_number: "8", marketing_type: "RENT" as const, rs_type: "INDUSTRY", status_id: 163673, street: "Röntgenstraße", title: "Logistikhalle in (32) Herford", zip_code: "32052" };
 	const PROJECT = {
 		city: "Hillscheid",
 		courtage: "Provisionsfrei",
@@ -1184,11 +1253,91 @@ describe("create_object / update_object – Team-How-to", () => {
 		return { calls, client, coords, custom, links, posted: () => posted, puts, stored, task: () => task };
 	}
 
+	it("fehlgeschlagen: leer, wenn alles klappt – sonst je Teilschritt ein Eintrag (Auftrag 26.11.2026)", async () => {
+		type Raw = Record<string, unknown>;
+		const ok = await createObject({ client: world().client, db: fakeDb().db, now: NOW, sleep, user: USER }, { ...standalone, contact_person_id: 222, industrial_area: 10000, owner_contact_id: 111 });
+		// nicht gegenlesbare Einzelfelder (not_verifiable) gibt es fast immer – sie zählen nicht als fehlgeschlagen
+		expect((ok.result as Raw).fehlgeschlagen).toEqual([]);
+
+		// Live 26.11.2026, Unit 4 (6581032): Cloudflare-Grenze beim Verknüpfen des Ansprechpartners
+		const w = world();
+		const grenze = new PropstackError("Cloudflare-Grenze für Unteraufrufe je Aufruf erreicht – diese Anfrage wurde nicht abgeschickt.", 0);
+		const client = new Proxy(w.client, {
+			get: (target, prop) =>
+				prop === "updateUnit"
+					? async (id: number, body: Raw) => {
+							if (JSON.stringify(body).includes('"partner"')) throw grenze;
+							return (target as unknown as { updateUnit: (i: number, b: Raw) => unknown }).updateUnit(id, body);
+						}
+					: Reflect.get(target, prop),
+		});
+		const out = await createObject({ client, db: fakeDb().db, now: NOW, sleep, user: USER }, { ...standalone, contact_person_id: 222, industrial_area: 10000, owner_contact_id: 111 });
+		expect((out.result as Raw).fehlgeschlagen).toEqual([{ grund: grenze.message, schritt: "Ansprechpartner verknüpfen" }]);
+	});
+
+	it("Einheit im Projekt: „von der Prüfaufgabe des Projekts abgedeckt“ nur, wenn es die wirklich gibt – sonst eigene Aufgabe", async () => {
+		// Live 26.11.2026, Projekt 623542: Unit 1 meldete, die Prüfaufgabe des Projekts sei zuständig – die gab es nicht.
+		type Raw = Record<string, unknown>;
+		const einheit = { industrial_area: 10000, marketing_type: "RENT" as const, project_id: 604473, rs_category: "HALL", rs_type: "INDUSTRY", status_id: 163673, unit_id: "Unit 1" };
+		const ohne = world();
+		const a = await createObject({ client: ohne.client, db: fakeDb().db, kv: new MemoryKV().asKV(), now: NOW, sleep, user: USER }, einheit);
+		expect((a.result as Raw).review_task).toMatchObject({ assigned_to: "Lena Klinnert", id: 4711 });
+		expect(String(ohne.task()?.body)).toMatch(/Für das Projekt 604473 ist keine Prüfaufgabe des Connectors bekannt/);
+
+		// Prüfaufgabe des Projekts bekannt (create_project merkt sie sich) → keine zweite Aufgabe, mit Nummer
+		const kv = new MemoryKV();
+		kv.store.set("review-task:project:604473", "162886001");
+		const mit = world();
+		const b = await createObject({ client: mit.client, db: fakeDb().db, kv: kv.asKV(), now: NOW, sleep, user: USER }, einheit);
+		expect((b.result as Raw).review_task).toEqual({ covered_by: "Prüfaufgabe 162886001 des Projekts 604473" });
+		expect(mit.task()).toBeUndefined();
+	});
+
+	it("Eigentümer-Prüfung: weicht der Eigentümer der Einheit von dem des Projekts ab, steht das im Ergebnis und in einer eigenen Prüfaufgabe", async () => {
+		// Live 26.11.2026, Projekt 623542 „Logistikpark Unna“: am Projekt „Frasers Property“ (35208811), an den
+		// Einheiten „Frasers Property Industrial“ (17366464) – zwei Firmenkontakte für denselben Eigentümer.
+		type Raw = Record<string, unknown>;
+		const einheit = { industrial_area: 10000, marketing_type: "RENT" as const, project_id: 604473, rs_category: "HALL", rs_type: "INDUSTRY", status_id: 163673, unit_id: "Unit 1" };
+		const kv = new MemoryKV();
+		kv.store.set("review-task:project:604473", "162886001");
+		// Projekt-GET liefert relationships [{internal_name, client_id}] (Form wie live 03.12.2026 an 623542)
+		const mitEigentuemer = { ...PROJECT, relationships: [{ client_id: 222, id: 8216018, internal_name: "owner", name: null }] };
+
+		const w = world(mitEigentuemer);
+		const db = fakeDb();
+		const out = await createObject({ client: w.client, db: db.db, kv: kv.asKV(), now: NOW, sleep, user: USER }, { ...einheit, owner_contact_id: 111 });
+		expect((out.result as Raw).eigentuemer_abweichend).toEqual({
+			einheiten: [{ eigentuemer: [{ id: 111, name: "JJW Hillscheid Grundbesitz GmbH" }], id: 900 }],
+			hinweis: expect.stringMatching(/^Eigentümer weicht vom Projekt ab – Projekt 604473: „Tobias Jung“ \(222\); Einheit 900: „JJW Hillscheid Grundbesitz GmbH“ \(111\)\. .*kann Verknüpfungen nicht entfernen/),
+			projekt: { eigentuemer: [{ id: 222, name: "Tobias Jung" }], id: 604473 },
+		});
+		// trotz bekannter Prüfaufgabe des Projekts eine eigene – mit dem Hinweis; verknüpft wird trotzdem
+		expect((out.result as Raw).review_task).toMatchObject({ id: 4711 });
+		expect(String(w.task()?.body)).toMatch(/Achtung: Eigentümer weicht vom Projekt ab/);
+		expect(w.links).toContain(JSON.stringify({ internal_name: "owner", related_client_id: 111 }));
+		expect(JSON.stringify(db.rows)).toMatch(/Eigentümer weicht vom Projekt ab/);
+		expect((out.result as Raw).fehlgeschlagen).toEqual([]);
+
+		// derselbe Eigentümer wie am Projekt → nichts melden, Prüfaufgabe des Projekts deckt ab
+		const gleich = world({ ...PROJECT, relationships: [{ client_id: 111, internal_name: "owner", name: null }] });
+		const ok = await createObject({ client: gleich.client, db: fakeDb().db, kv: kv.asKV(), now: NOW, sleep, user: USER }, { ...einheit, owner_contact_id: 111 });
+		expect((ok.result as Raw).eigentuemer_abweichend).toBeUndefined();
+		expect((ok.result as Raw).review_task).toEqual({ covered_by: "Prüfaufgabe 162886001 des Projekts 604473" });
+
+		// Projekt ohne Eigentümer oder ohne Verknüpfungsliste → keine Abweichung (nichts zu vergleichen)
+		for (const projekt of [{ ...PROJECT, relationships: [] }, PROJECT]) {
+			const x = await createObject({ client: world(projekt).client, db: fakeDb().db, kv: kv.asKV(), now: NOW, sleep, user: USER }, { ...einheit, owner_contact_id: 111 });
+			expect((x.result as Raw).eigentuemer_abweichend).toBeUndefined();
+		}
+	});
+
 	it("Einheit im Projekt: Adresse, Überschrift, Beschreibung, Lage, Ausstattung, Provision und Koordinaten kommen vom Projekt", async () => {
 		const w = world();
+		const kv = new MemoryKV();
+		kv.store.set("review-task:project:604473", "159643494");
 		const out = await createObject(
-			{ client: w.client, db: fakeDb().db, now: NOW, sleep, user: USER },
-			{ industrial_area: 10000, marketing_type: "RENT", project_id: 604473, rs_category: "HALL", rs_type: "INDUSTRY", unit_id: "Unit 1" },
+			{ client: w.client, db: fakeDb().db, kv: kv.asKV(), now: NOW, sleep, user: USER },
+			{ industrial_area: 10000, marketing_type: "RENT", project_id: 604473, rs_category: "HALL", rs_type: "INDUSTRY", status_id: 163673, unit_id: "Unit 1" },
 		);
 		expect(w.posted()).toMatchObject({
 			city: "Hillscheid",
@@ -1205,7 +1354,7 @@ describe("create_object / update_object – Team-How-to", () => {
 		expect(out.result).toMatchObject({
 			coordinates: { lat: 50.4109821, lng: 7.6811256, source: "Projekt", verified: true },
 			inherited_from_project: ["address", "title", "description_note", "location_note", "furnishing_note", "courtage", "courtage_note"],
-			review_task: { covered_by: "Prüfaufgabe des Projekts 604473" },
+			review_task: { covered_by: "Prüfaufgabe 159643494 des Projekts 604473" },
 		});
 		// Lücken laut How-to stehen im Ergebnis, auch ohne eigene Prüfaufgabe
 		expect((out.result as { howto_not_provided: string[] }).howto_not_provided).toEqual(expect.arrayContaining(["Eigentümer", "Hallenhöhe (m UKB)", "Rampentore", "Verfügbar ab"]));
@@ -1216,15 +1365,15 @@ describe("create_object / update_object – Team-How-to", () => {
 	it("Einheit im Projekt braucht eine Einheitennummer; eigene Provision schlägt die des Projekts", async () => {
 		const w = world();
 		const deps = { client: w.client, db: fakeDb().db, now: NOW, sleep, user: USER };
-		await expect(createObject(deps, { marketing_type: "RENT", project_id: 604473, rs_type: "INDUSTRY" })).rejects.toThrow(/unit_id/);
-		await createObject(deps, { commission: "staffel", marketing_type: "RENT", project_id: 604473, rs_type: "INDUSTRY", unit_id: "Unit 2" });
+		await expect(createObject(deps, { marketing_type: "RENT", project_id: 604473, rs_type: "INDUSTRY", status_id: 163673 })).rejects.toThrow(/unit_id/);
+		await createObject(deps, { commission: "staffel", marketing_type: "RENT", project_id: 604473, rs_type: "INDUSTRY", status_id: 163673, unit_id: "Unit 2" });
 		expect(w.posted().courtage).toBeUndefined();
 		expect(String(w.posted().courtage_note)).toMatch(/^Bei Mietverträgen mit einer Laufzeit von weniger als fünf/);
 	});
 
 	it("Einzelobjekt ohne Pflichtangaben wird abgewiesen", async () => {
 		const w = world();
-		await expect(createObject({ client: w.client, db: fakeDb().db, now: NOW, sleep, user: USER }, { marketing_type: "RENT", rs_type: "INDUSTRY", title: "Halle" })).rejects.toThrow(
+		await expect(createObject({ client: w.client, db: fakeDb().db, now: NOW, sleep, user: USER }, { marketing_type: "RENT", rs_type: "INDUSTRY", status_id: 163673, title: "Halle" })).rejects.toThrow(
 			/Pflichtangaben fehlen: street, zip_code, city/,
 		);
 	});
@@ -1356,7 +1505,7 @@ describe("create_object / update_object – Team-How-to", () => {
 
 		// Einheit im Projekt: die Provision kommt vom Projekt („Provisionsfrei“) – das Custom-Feld folgt
 		const inProject = world();
-		const unit = await createObject(deps(inProject), { industrial_area: 10000, marketing_type: "RENT", project_id: 604473, rs_type: "INDUSTRY", unit_id: "Unit 1" });
+		const unit = await createObject(deps(inProject), { industrial_area: 10000, marketing_type: "RENT", project_id: 604473, rs_type: "INDUSTRY", status_id: 163673, unit_id: "Unit 1" });
 		expect((inProject.posted().partial_custom_fields as Record<string, unknown>).provision_extern).toBe("Provisionsfrei");
 		// fehlt die interne Regelung, steht das unter „nicht angegeben“ – auch bei Einheiten im Projekt
 		expect((unit.result as { howto_not_provided: string[] }).howto_not_provided).toContain("Provisionsregelung intern (Herkunft der Provisionsaussage, Sonderregeln)");
@@ -1419,7 +1568,7 @@ describe("create_object / update_object – Team-How-to", () => {
 		await expect(createObject(deps, { ...standalone, description_note: "Halle an der Röntgenstraße 8." })).rejects.toThrow(/die Adresse darf in Exposé-Texten nicht vorkommen/);
 		expect(w.calls.some((c) => c.method === "createUnit")).toBe(false);
 		// Alttext des Projekts blockiert die Einheit nicht, wird aber gemeldet
-		const out = await createObject(deps, { marketing_type: "RENT", owner_contact_id: 111, project_id: 604473, rs_type: "INDUSTRY", unit_id: "Unit 3" });
+		const out = await createObject(deps, { marketing_type: "RENT", owner_contact_id: 111, project_id: 604473, rs_type: "INDUSTRY", status_id: 163673, unit_id: "Unit 3" });
 		const warnings = (out.result as { text_warnings: string[] }).text_warnings.join(" ");
 		expect(warnings).toMatch(/Vom Projekt übernommen – Beschreibung: nennt den Eigentümer/);
 		expect(warnings).toMatch(/Vom Projekt übernommen – Beschreibung: enthält einen Preis/);
@@ -1574,7 +1723,7 @@ describe("create_object / update_object – Team-How-to", () => {
 		const w = world();
 		const out = await createObject(
 			{ client: w.client, db: fakeDb().db, now: NOW, sleep, user: USER },
-			{ city: "Hillscheid", free_from: "ab 01.07.2027", marketing_type: "RENT", rs_type: "INDUSTRY", street: "Am Scheid", title: "Logistikhalle in (56) Hillscheid", zip_code: "56204" },
+			{ city: "Hillscheid", free_from: "ab 01.07.2027", marketing_type: "RENT", rs_type: "INDUSTRY", status_id: 163673, street: "Am Scheid", title: "Logistikhalle in (56) Hillscheid", zip_code: "56204" },
 		);
 		expect(w.custom).toMatchObject({ bezug: "ab 01.07.2027", bezug_datum: "2027-07-01" });
 		expect((out.result as { mirrored_custom_fields: string[] }).mirrored_custom_fields).toEqual(expect.arrayContaining(["bezug", "bezug_datum"]));
@@ -1584,7 +1733,7 @@ describe("create_object / update_object – Team-How-to", () => {
 		const rented = world();
 		await createObject(
 			{ client: rented.client, db: fakeDb().db, now: NOW, sleep, user: USER },
-			{ city: "Hillscheid", marketing_type: "RENT", rented: true, rs_type: "INDUSTRY", street: "Am Scheid", title: "Logistikhalle in (56) Hillscheid", zip_code: "56204" },
+			{ city: "Hillscheid", marketing_type: "RENT", rented: true, rs_type: "INDUSTRY", status_id: 163673, street: "Am Scheid", title: "Logistikhalle in (56) Hillscheid", zip_code: "56204" },
 		);
 		expect(rented.custom.bezug).toBe("vermietet");
 		expect("bezug_datum" in rented.custom).toBe(false);

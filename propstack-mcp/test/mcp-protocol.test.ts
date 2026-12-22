@@ -172,7 +172,7 @@ describe("MCP-Protokoll", () => {
 		expect(Object.keys(byLabel.field_names)).toEqual(["title"]);
 	});
 
-	it("Schreib-Tools: genau fünfzehn, nicht readOnly, Updates als überschreibend markiert, kein Löschen", async () => {
+	it("Schreib-Tools: genau siebzehn, nicht readOnly, Updates als überschreibend markiert, kein Löschen", async () => {
 		const server = new McpServer({ name: "test", version: "0" });
 		const ctx = { env: {} as Env, props: () => ({ brokerId: 1, email: "t@kromeichpartner.de", name: "T" }) };
 		registerReadTools(server, ctx);
@@ -193,8 +193,10 @@ describe("MCP-Protokoll", () => {
 			["create_project", false],
 			["update_project", true],
 			["set_project_owner", false],
+			["set_deal_stage", true],
 			["add_images", false],
 			["image_upload_url", false],
+			["document_upload_url", false],
 			["create_task", false],
 			["plan", false],
 			["apply_plan", true],
@@ -214,7 +216,11 @@ describe("MCP-Protokoll", () => {
 		expect(objectFields).toEqual(
 			expect.arrayContaining(["dock_doors", "ground_level_doors", "hall_divisible_from", "mezzanine_area", "car_parking", "truck_parking", "wgk", "lighting", "sprinkler", "heating", "certification", "internal_rent_hall", "active", "commission", "source_link", "mandate", "owner_contact_id", "contact_person_id"]),
 		);
-		expect(createObject.inputSchema.required).toEqual(["marketing_type", "rs_type"]);
+		// Status ist Pflicht (Entscheidung Florian, 25.11.2026): Ohne Status fiel ein Objekt still aus jeder Statussuche
+		expect(createObject.inputSchema.required).toEqual(["marketing_type", "rs_type", "status_id"]);
+		expect((createObject.inputSchema.properties as Record<string, { description?: string }>).status_id.description).toMatch(/Pflicht.*163673 Vorbereitung.*im Zweifel.*fragen/s);
+		// beim Ändern bleibt der Status freiwillig
+		expect(tools.find((t) => t.name === "update_object")!.inputSchema.required ?? []).not.toContain("status_id");
 		const props = createObject.inputSchema.properties as Record<string, { type?: string }>;
 		expect(props.dock_doors.type).toBe("integer");
 		expect(props.active.type).toBe("boolean");

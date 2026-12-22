@@ -130,6 +130,14 @@ export class PropstackClient {
 		return this.get("/brokers");
 	}
 
+	/**
+	 * GET /v2/brokers – dieselben Nutzer mit Zustand: active, blocked, archived und role (owner, user, consulting,
+	 * technical). Braucht den zweiten Schlüssel. Rohantwort; die Anmeldeprüfung liest sie selbst und streng.
+	 */
+	async listBrokersV2(): Promise<unknown> {
+		return this.get(`/brokers${buildQuery({ per: 100 })}`, this.timeoutMs, true);
+	}
+
 	/** GET /v1/contacts – Kontakte suchen (paginiert, with_meta liefert total_count). */
 	async searchContacts(query: Query): Promise<Page> {
 		return toPage(await this.get(`/contacts${buildQuery({ ...query, with_meta: 1 })}`));
@@ -176,6 +184,21 @@ export class PropstackClient {
 	/** GET /v1/deal_pipelines – Pipelines inkl. Phasen. */
 	async listDealPipelines(): Promise<Page> {
 		return toPage(await this.get("/deal_pipelines"));
+	}
+
+	/**
+	 * GET /v1/client_properties/:id – ein Deal. Nur gelesen 03.12.2026 (Deal 107762250): Antwort {data: {id,
+	 * deal_stage_id, deal_pipeline_id, client_id, property_id, project_id, broker_id, reservation_reason_id, …}};
+	 * unbekannte ID → 404. Der Filter ids= der Liste wirkt dagegen nicht (liefert alle Deals).
+	 */
+	async getDeal(id: number): Promise<unknown> {
+		const raw = await this.get(`/client_properties/${id}`);
+		return raw && typeof raw === "object" && !Array.isArray(raw) && "data" in raw ? (raw as { data: unknown }).data : raw;
+	}
+
+	/** PUT /v1/client_properties/:id (Wrapper client_property, Doku „Deals“) – nur für set_deal_stage. */
+	async updateDeal(id: number, fields: Record<string, unknown>): Promise<unknown> {
+		return this.send("PUT", `/client_properties/${id}`, { client_property: fields });
 	}
 
 	/** GET /v1/groups?entity=… – Merkmale. */
@@ -345,6 +368,31 @@ export class PropstackClient {
 		});
 	}
 
+	/**
+	 * POST /v1/documents (Wrapper document, Doku „Dokumente“, gelesen 04.12.2026): Datei als Base64 in doc, Ziel
+	 * property_id | project_id | client_id (nur eins). Die Antwort beschreibt die Doku nicht.
+	 */
+	async createDocument(document: Record<string, unknown>): Promise<unknown> {
+		return this.send("POST", "/documents", { document });
+	}
+
+	/** GET /v1/documents/:id – zum Gegenlesen eines gerade angelegten Dokuments. */
+	async getDocument(id: number): Promise<unknown> {
+		return this.get(`/documents/${id}`);
+	}
+
+	/** GET /v1/documents?property=…|project=…|client=… – laut Doku {documents: [...], meta: {total_count}}. */
+	async listDocuments(query: Query): Promise<Page> {
+		const raw = await this.get(`/documents${buildQuery(query)}`);
+		const documents = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as { documents?: unknown }).documents : undefined;
+		return toPage(Array.isArray(documents) ? { data: documents, meta: (raw as { meta?: unknown }).meta } : raw);
+	}
+
+	/** PUT /v1/documents/:id (Wrapper document) – nur, um die Schalter für „intern“ nachzusetzen. */
+	async updateDocument(id: number, document: Record<string, unknown>): Promise<unknown> {
+		return this.send("PUT", `/documents/${id}`, { document });
+	}
+
 	/** POST /v1/tasks (Wrapper task) – Prüfaufgaben und create_task. Antwort laut Doku: {id, activity_id}. */
 	async createTask(task: Record<string, unknown>): Promise<unknown> {
 		return this.send("POST", "/tasks", { task });
@@ -377,10 +425,7 @@ export class PropstackClient {
 					signal: AbortSignal.timeout(this.timeoutMs),
 				});
 			} catch (error) {
-				throw new PropstackError(
-					`Propstack nicht erreichbar (${(error as Error).message}). Status der Änderung unklar – bitte in Propstack prüfen, bevor erneut gespeichert wird.`,
-					0,
-				);
+				throw PropstackClient.networkError(error, " Status der Änderung unklar – bitte in Propstack prüfen, bevor erneut gespeichert wird.");
 			}
 			if (response.status === 429 && attempt < this.maxRetries) {
 				await this.sleep(retryDelayMs(attempt, response.headers.get("retry-after")));
@@ -413,10 +458,7 @@ export class PropstackClient {
 					signal: AbortSignal.timeout(Math.max(this.timeoutMs, 60_000)),
 				});
 			} catch (error) {
-				throw new PropstackError(
-					`Propstack nicht erreichbar (${(error as Error).message}). Status unklar – bitte in Propstack prüfen, bevor erneut hochgeladen wird.`,
-					0,
-				);
+				throw PropstackClient.networkError(error, " Status unklar – bitte in Propstack prüfen, bevor erneut hochgeladen wird.");
 			}
 			if (response.status === 429 && attempt < this.maxRetries) {
 				await this.sleep(retryDelayMs(attempt, response.headers.get("retry-after")));
@@ -434,6 +476,23 @@ export class PropstackClient {
 				return {};
 			}
 		}
+	}
+
+	/**
+	 * Cloudflare lässt je Aufruf nur eine begrenzte Zahl Unteraufrufe zu (Workers Free: 50, einschließlich D1 und KV).
+	 * Ist die Grenze erreicht, wirft fetch(), bevor die Anfrage das Haus verlässt – es wurde also nichts gespeichert.
+	 * Live 26.11.2026 (Einheiten 6581032 ff.) hieß das „Propstack nicht erreichbar … Status der Änderung unklar“ –
+	 * irreführend. Andere Netzfehler bleiben unklar.
+	 */
+	private static networkError(error: unknown, unclear: string): PropstackError {
+		const message = (error as Error)?.message ?? String(error);
+		if (/too many subrequests/i.test(message)) {
+			return new PropstackError(
+				"Cloudflare-Grenze für Unteraufrufe je Aufruf erreicht – diese Anfrage wurde nicht abgeschickt (nichts gespeichert), die weiteren Schritte dieses Aufrufs auch nicht.",
+				0,
+			);
+		}
+		return new PropstackError(`Propstack nicht erreichbar (${message}).${unclear}`, 0);
 	}
 
 	private countRequest(): void {
@@ -458,7 +517,7 @@ export class PropstackClient {
 					signal: AbortSignal.timeout(timeoutMs),
 				});
 			} catch (error) {
-				throw new PropstackError(`Propstack nicht erreichbar: ${(error as Error).message}`, 0);
+				throw PropstackClient.networkError(error, "");
 			}
 
 			if (response.status === 429 && attempt < this.maxRetries) {

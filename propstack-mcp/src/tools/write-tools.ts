@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { brokerLabel, type Props } from "../auth/session";
+import { brokerLabel, type Props, viaClaude } from "../auth/session";
 import { type GroupEntity, PropstackClient, PropstackError } from "../propstack-client";
 import {
 	contactDuplicates,
@@ -19,8 +19,10 @@ import { availabilityMirror, BEZUG_KEY, bezugDeviation } from "../propstack/avai
 import { appendNote } from "../propstack/notes";
 import { scalar } from "../propstack/mappers";
 import { readUnit, UNVERIFIABLE, type UnitState, unitCustomValue, unitValue } from "../propstack/unit-state";
-import { CRM_BASE, createReviewTask } from "../review-task";
-import { beginWrite, finishWrite } from "../write-log";
+import { CRM_BASE, createReviewTask, projectReviewTask } from "../review-task";
+import { failuresOf } from "./failures";
+import { beginWrite, finishWrite, writer } from "../write-log";
+import { serviceObjectInput } from "./service-rules";
 import { coordinatesLine, coordsOf, ensureCoordinates, hasCoordinates } from "../propstack/geo";
 import {
 	checkExposeTexts,
@@ -42,6 +44,7 @@ import {
 	throwOnTextErrors,
 } from "../propstack/howto";
 import { linkContact, type RelationResult, relationLine } from "../propstack/relations";
+import { conflictForNewUnit, withUnitId } from "../propstack/owner-check";
 import { id, optionalText } from "./params";
 import { loadAll, type ToolOutput } from "./read-tools";
 
@@ -84,7 +87,7 @@ function today(now: Date): string {
 }
 
 export function originNote(user: Props, now: Date, verb: "Angelegt" | "Ergänzt"): string {
-	return `${verb} über Claude (Propstack MCP) von ${user.name} am ${today(now)}.`;
+	return `${verb} ${viaClaude(user)} am ${today(now)}.`;
 }
 
 /** Test-Merkmal suchen, bei Bedarf anlegen (Entscheidung Florian). */
@@ -437,7 +440,7 @@ export async function createContact(deps: WriteDeps, given: z.infer<z.ZodObject<
 		overrideReason,
 		request: payload,
 		tool: "create_contact",
-		userEmail: user.email,
+		...writer(user),
 		warnings: dedupe.warnings,
 	});
 
@@ -573,7 +576,7 @@ export async function updateContact(deps: WriteDeps, given: z.infer<z.ZodObject<
 		overrideReason,
 		request: payload,
 		tool: deps.logTool ?? "update_contact",
-		userEmail: user.email,
+		...writer(user),
 		warnings: dedupe.warnings,
 	});
 	try {
@@ -898,6 +901,10 @@ export const createObjectInput = {
 	...objectFieldsShape,
 	marketing_type: z.enum(["BUY", "RENT"]).describe("BUY = Kauf, RENT = Miete (Pflicht)"),
 	rs_type: z.string().regex(/^[A-Z_]+$/).describe("Objektart (Pflicht), z. B. INDUSTRY (Halle/Produktion)"),
+	// Pflicht seit v0.15.0 (Entscheidung Florian, 25.11.2026): Ohne Status entstand das Objekt still ohne Status und fiel aus jeder Statussuche
+	status_id: id.describe(
+		"Objekt-Status (Pflicht): 163672 Akquise, 163673 Vorbereitung, 163674 Vermarktung, 163675 Reserviert, 163676 Abgeschlossen. Vermarktung nur, wenn wir das Objekt anbieten können (es wird dann aktiv und kann in Exposéversand und Webseite landen) – im Zweifel den Nutzer fragen. Einen Status „vermietet“ gibt es nicht – dafür rented",
+	),
 	zip_code: z.string().trim().regex(/^\d{4,5}$/).optional(),
 	owner_contact_id: id.optional().describe("Eigentümer-Kontakt (eigener Shop) – wird als Eigentümer verknüpft. Bei Einheiten im Projekt denselben wie am Projekt angeben"),
 	contact_person_id: id.optional().describe("Ansprechpartner-Kontakt, sofern vorhanden – wird als Kontakt verknüpft. Bei Einheiten im Projekt denselben wie am Projekt"),
@@ -905,8 +912,10 @@ export const createObjectInput = {
 	allow_duplicate_reason: optionalText(500).describe("Nur wenn die Dublettenprüfung blockiert und es nachweislich ein anderes Objekt ist: Begründung (wird protokolliert)"),
 };
 
-export async function createObject(deps: WriteDeps, input: z.infer<z.ZodObject<typeof createObjectInput>>): Promise<ToolOutput> {
+export async function createObject(deps: WriteDeps, requested: z.infer<z.ZodObject<typeof createObjectInput>>): Promise<ToolOutput> {
 	const { client, user } = deps;
+	// Service-Zugang (objekte-handler): immer Vorbereitung, nie aktiv – bis ein Mensch das Objekt prüft
+	const { input, notes: serviceNotes } = serviceObjectInput(user, requested);
 	const now = deps.now?.() ?? new Date();
 	if ((input.lat === undefined) !== (input.lng === undefined)) throw new PropstackError("lat und lng nur zusammen angeben.", 400);
 
@@ -973,6 +982,9 @@ export async function createObject(deps: WriteDeps, input: z.infer<z.ZodObject<t
 	const sameContact = input.contact_person_id !== undefined && input.contact_person_id === input.owner_contact_id;
 	const personContact = input.contact_person_id && !sameContact ? await asObjectOrThrow(client.getContact(input.contact_person_id)) : ownerContact;
 	const contactPerson = input.contact_person_id ? { id: input.contact_person_id, name: String(scalar(personContact?.name) ?? input.contact_person_id) } : undefined;
+	// Eigentümer-Prüfung (Auftrag Florian, 03.12.2026; Unna 623542): weicht der Eigentümer von dem des Projekts ab?
+	// Nur melden – im Ergebnis, im Write-Log und in einer eigenen Prüfaufgabe –, nicht abbrechen.
+	const ownerConflict = owner && project && input.project_id ? await conflictForNewUnit(client, input.project_id, project, owner) : undefined;
 
 	// Provision: ausdrücklich angegeben > Vorgabe (commission) > vom Projekt
 	const ownCommission = input.commission !== undefined || input.courtage !== undefined || input.courtage_note !== undefined;
@@ -1073,8 +1085,8 @@ export async function createObject(deps: WriteDeps, input: z.infer<z.ZodObject<t
 			public_price_confirmed: input.public_price_confirmed,
 		},
 		tool: "create_object",
-		userEmail: user.email,
-		warnings: [...dedupe.warnings, ...textWarnings, ...(bezugNote ? [bezugNote] : [])],
+		...writer(user),
+		warnings: [...dedupe.warnings, ...textWarnings, ...(bezugNote ? [bezugNote] : []), ...(ownerConflict ? [ownerConflict.hinweis] : [])],
 	});
 	let newId: number;
 	try {
@@ -1135,8 +1147,11 @@ export async function createObject(deps: WriteDeps, input: z.infer<z.ZodObject<t
 	const notProvided = objectNotProvided(input, fields, { explicit: input.custom_fields, inProject: Boolean(project) });
 
 	// Einheit im Projekt: die Prüfaufgabe des Projekts deckt sie ab – eigene Aufgabe nur bei Problemen
-	// (Live-Befund 16.10.: 1 Projekt + 4 Einheiten = 5 Aufgaben für Lena).
-	const needsOwnTask = !input.project_id || missing.length > 0 || writeErrors.length > 0 || overrideReason !== null;
+	// (Live-Befund 16.10.: 1 Projekt + 4 Einheiten = 5 Aufgaben für Lena). Aber nur, wenn es diese Aufgabe
+	// wirklich gibt (Live-Befund 26.11., Projekt 623542): Kennt der Connector keine, bekommt die Einheit eine eigene.
+	const projectTask = input.project_id ? await projectReviewTask(deps.kv, input.project_id) : null;
+	const conflict = ownerConflict ? withUnitId(ownerConflict, newId) : undefined;
+	const needsOwnTask = !input.project_id || !projectTask || missing.length > 0 || writeErrors.length > 0 || overrideReason !== null || conflict !== undefined;
 	const title = String(fields.title);
 	const review = needsOwnTask
 		? await createReviewTask(client, deps.db, {
@@ -1144,8 +1159,12 @@ export async function createObject(deps: WriteDeps, input: z.infer<z.ZodObject<t
 					`Objekt ${newId}: ${title}${input.unit_id ? ` – ${input.unit_id}` : ""}`,
 					`${CRM_BASE}/properties/${newId}`,
 					...(input.project_id ? [`Projekt: ${CRM_BASE}/projects/${input.project_id}`] : []),
-					`Angelegt über Claude (Propstack MCP) von ${user.name} am ${today(now)}.`,
+					...(input.project_id && !projectTask
+						? [`Für das Projekt ${input.project_id} ist keine Prüfaufgabe des Connectors bekannt – diese Aufgabe deckt die Einheit ab.`]
+						: []),
+					`Angelegt ${viaClaude(user)} am ${today(now)}.`,
 					relationLine("owner", owner, ownerResult),
+					...(conflict ? [`Achtung: ${conflict.hinweis}`] : []),
 					relationLine("contact_person", contactPerson, contactResult),
 					coordinatesLine(coordinates),
 					...(overrideReason ? [`Dublette bewusst angelegt: ${overrideReason}`] : []),
@@ -1166,7 +1185,7 @@ export async function createObject(deps: WriteDeps, input: z.infer<z.ZodObject<t
 				title: `${title} - Objekt ${newId}`,
 				user,
 			})
-		: { covered_by: `Prüfaufgabe des Projekts ${input.project_id}` };
+		: { covered_by: `Prüfaufgabe ${projectTask} des Projekts ${input.project_id}` };
 
 	return {
 		count: 1,
@@ -1176,10 +1195,15 @@ export async function createObject(deps: WriteDeps, input: z.infer<z.ZodObject<t
 			title: scalar(state.row?.title ?? state.detail.title),
 			link: `${CRM_BASE}/properties/${newId}`,
 			review_task: review,
+			// maschinenlesbar, immer da (leer = alles geklappt) – Auftrag 26.11.2026
+			fehlgeschlagen: failuresOf({ coordinatesNote: coordinates.note, missing, reviewTask: review, writeErrors }),
 			broker: brokerLabel(user),
+			service_hinweise: serviceNotes.length ? serviceNotes : undefined,
 			test: input.test || undefined,
 			override_reason: overrideReason ?? undefined,
 			owner: owner ? { ...owner, linked: ownerResult?.linked } : undefined,
+			// maschinenlesbar: Eigentümer der Einheit ≠ Eigentümer des Projekts (Auftrag 03.12.2026)
+			eigentuemer_abweichend: conflict,
 			contact_person: contactPerson ? { ...contactPerson, linked: contactResult?.linked, note: contactResult?.note } : undefined,
 			coordinates,
 			inherited_from_project: inherited.length ? inherited : undefined,
@@ -1347,13 +1371,15 @@ export async function updateObject(deps: WriteDeps, input: z.infer<z.ZodObject<t
 		}
 	}
 	// Aus den angefragten (nicht nur geänderten) Flächen – so werden auch Altobjekte nachgezogen,
-	// deren Custom-Varianten fehlen. Bei Vermietungswechsel auch die vorhandenen Flächen für
-	// „X m² (vermietet)“ heranziehen. Bereits richtige Werte nicht erneut schreiben.
+	// deren Custom-Varianten fehlen. Bei Vermietungswechsel die gespeicherten Flächen nur für die
+	// „verfügbar“-Felder heranziehen („X m² (vermietet)“ bzw. „X m²“) – nie für die Gesamt-Varianten
+	// (Befund Stresstest 20.11.2026). Bereits richtige Werte nicht erneut schreiben.
 	const areaSource: Raw = { ...requested };
+	const storedAreas: Raw = {};
 	if (rentChanged) {
 		for (const key of ["industrial_area", "usable_floor_space", "total_floor_space"]) {
 			const actual = scalar(currentValue(key));
-			if (areaSource[key] === undefined && typeof actual === "number" && actual > 0) areaSource[key] = actual;
+			if (areaSource[key] === undefined && typeof actual === "number" && actual > 0) storedAreas[key] = actual;
 		}
 	}
 	const howto = howtoCustomFields(input, defs, input.custom_fields, rentState);
@@ -1404,6 +1430,7 @@ export async function updateObject(deps: WriteDeps, input: z.infer<z.ZodObject<t
 				marketable: ACTIVE_STATUSES.includes(Number(requested.property_status_id ?? currentValue("property_status_id"))),
 				priceOnInquiry: requested.price_on_inquiry === true,
 				rent: rentState,
+				stored: storedAreas,
 			}),
 			...howto,
 			...provision,
@@ -1522,7 +1549,7 @@ export async function updateObject(deps: WriteDeps, input: z.infer<z.ZodObject<t
 			...(categoryExpected ? { kategorie_sicherstellen: categoryExpected } : {}),
 		},
 		tool: deps.logTool ?? "update_object",
-		userEmail: user.email,
+		...writer(user),
 		warnings: [...dedupe.warnings, ...notes],
 	});
 	if (Object.keys(payload).length) {

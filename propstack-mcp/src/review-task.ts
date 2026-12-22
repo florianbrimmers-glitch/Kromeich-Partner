@@ -1,6 +1,6 @@
 import { brokerLabel, type Props } from "./auth/session";
 import type { PropstackClient } from "./propstack-client";
-import { beginWrite, finishWrite } from "./write-log";
+import { beginWrite, finishWrite, writer } from "./write-log";
 
 // Automatische Prüfaufgabe nach jedem Anlegen über den MCP (Entscheidung Florian, 15.10.2026).
 // Propstack-Regeln (Skill/Team-Prozess): is_reminder: true (sonst Notiz),
@@ -30,6 +30,32 @@ export interface ReviewTaskInput {
 	projectIds?: number[];
 	propertyIds?: number[];
 	now?: Date;
+}
+
+// Welche Projekte eine Prüfaufgabe des Connectors haben (Live-Befund 26.11.2026, Projekt 623542: Unit 1 verwies auf
+// „die Prüfaufgabe des Projekts“ – die gab es nicht). create_project merkt sich die Aufgabe, create_object fragt nach.
+const projectReviewKey = (projectId: number) => `review-task:project:${projectId}`;
+const PROJECT_REVIEW_TTL_SECONDS = 90 * 24 * 3600;
+
+/** Prüfaufgabe eines Projekts merken. Best effort – scheitert es, legen die Einheiten eigene Aufgaben an. */
+export async function rememberProjectReviewTask(kv: KVNamespace | undefined, projectId: number, taskId: number): Promise<void> {
+	if (!kv) return;
+	try {
+		await kv.put(projectReviewKey(projectId), String(taskId), { expirationTtl: PROJECT_REVIEW_TTL_SECONDS });
+	} catch (error) {
+		console.error("Prüfaufgabe des Projekts nicht gemerkt", error);
+	}
+}
+
+/** Die Prüfaufgabe, die der Connector für dieses Projekt angelegt hat – oder null, wenn keine bekannt ist. */
+export async function projectReviewTask(kv: KVNamespace | undefined, projectId: number): Promise<number | null> {
+	if (!kv) return null;
+	try {
+		const value = Number(await kv.get(projectReviewKey(projectId)));
+		return Number.isInteger(value) && value > 0 ? value : null;
+	} catch {
+		return null;
+	}
 }
 
 export interface ReviewTaskResult {
@@ -70,7 +96,7 @@ export async function createReviewTask(
 			overrideReason: null,
 			request: task,
 			tool: "review_task",
-			userEmail: input.user.email,
+			...writer(input.user),
 			warnings: [],
 		});
 	} catch (error) {

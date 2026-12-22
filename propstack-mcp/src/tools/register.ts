@@ -40,6 +40,7 @@ import {
 	updateObjectInput,
 } from "./write-tools";
 import { imageUploadUrl, imageUploadUrlInput } from "../image-upload";
+import { documentUploadUrl, documentUploadUrlInput } from "../document-upload";
 import { applyPlan, MAX_PLAN_ITEMS, planBulk, planBulkInput, planIdInput, undoPlan } from "./bulk-tools";
 import {
 	addImages,
@@ -52,11 +53,13 @@ import {
 	updateProjectInput,
 } from "./project-tools";
 import { createTask, createTaskInput } from "./task-tools";
+import { setDealStage, setDealStageInput } from "./deal-tools";
 import { createCompany, createCompanyInput, createContactLinked, linkContactCompany, linkContactCompanyInput } from "./company-tools";
 import { dashboardDaten, dashboardDatenInput } from "../dashboard/aufbau";
 import { D1DashboardStore, type DashboardStore } from "../dashboard/store";
 import { type ZodRawShape, z } from "zod";
 import { id } from "./params";
+import { assertServiceAllowed } from "./service-rules";
 
 export interface ToolContext {
 	env: Env;
@@ -66,6 +69,29 @@ export interface ToolContext {
 	now?: () => number;
 	/** Für Tests austauschbar: Zwischenspeicher des Dashboards (sonst D1). */
 	dashboardStore?: () => DashboardStore;
+	/** Läuft in dieser Sitzung gerade ein Schreib-Werkzeug? (siehe oneWriteAtATime) */
+	writeGate?: { running: boolean };
+}
+
+export const CONCURRENT_WRITE_MESSAGE =
+	"Ein anderer Schreibvorgang dieser Sitzung läuft noch. Schreib-Werkzeuge bitte nacheinander aufrufen, nicht gleichzeitig: Gleichzeitige Aufrufe teilen sich bei Cloudflare die Grenze für Unteraufrufe, dann bleiben Schritte unerledigt. Hier wurde nichts geschrieben – nach dem Ende des anderen Aufrufs erneut aufrufen.";
+
+/**
+ * Je Sitzung nur ein Schreibvorgang auf einmal. Live 26.11.2026 (Projekt 623542): Unit 1 lief allein vollständig
+ * durch; die vier gleichzeitig angelegten Units 2–5 scheiterten an „Too many subrequests“ – gleichzeitige Aufrufe
+ * teilen sich im Sitzungsobjekt die Grenze (Workers Free: 50). Ein zweiter, gleichzeitiger Schreibvorgang wird
+ * deshalb sofort abgewiesen, bevor er etwas tut. Prüfen und Setzen geschehen ohne await dazwischen – das ist atomar.
+ */
+async function oneWriteAtATime<T>(ctx: ToolContext, run: () => Promise<T>): Promise<T> {
+	ctx.writeGate ??= { running: false };
+	const gate = ctx.writeGate;
+	if (gate.running) throw new PropstackError(CONCURRENT_WRITE_MESSAGE, 409);
+	gate.running = true;
+	try {
+		return await run();
+	} finally {
+		gate.running = false;
+	}
 }
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
@@ -92,6 +118,8 @@ export async function runTool(
 	let output: ToolOutput | undefined;
 	let failure: unknown;
 	try {
+		// Service-Zugang: nur freigegebene Werkzeuge, keine menschlichen Bestätigungen (src/tools/service-rules.ts)
+		assertServiceAllowed(props, tool, params);
 		const client = ctx.createClient ? ctx.createClient() : new PropstackClient({ apiKey: ctx.env.PROPSTACK_API_KEY, apiKeyV2: ctx.env.PROPSTACK_API_KEY_V2 });
 		output = await fn(client);
 	} catch (error) {
@@ -107,6 +135,8 @@ export async function runTool(
 		params,
 		resultCount: output?.count ?? null,
 		tool,
+		service: props.service ?? null,
+		serviceRef: props.auftrag ?? null,
 		ts: new Date(started).toISOString(),
 		userEmail: props.email,
 	});
@@ -233,7 +263,9 @@ export function registerWriteTools(server: McpServer, ctx: ToolContext): void {
 				inputSchema: z.strictObject(shape),
 			},
 			(async (input: z.infer<z.ZodObject<S>>) =>
-				runTool(ctx, name, input, (client) => fn({ client, db: ctx.env.AUDIT_DB, kv: ctx.env.OAUTH_KV, user: ctx.props() }, input))) as never,
+				runTool(ctx, name, input, (client) =>
+					oneWriteAtATime(ctx, () => fn({ client, db: ctx.env.AUDIT_DB, kv: ctx.env.OAUTH_KV, user: ctx.props() }, input)),
+				)) as never,
 		);
 	};
 
@@ -307,6 +339,13 @@ export function registerWriteTools(server: McpServer, ctx: ToolContext): void {
 		setProjectOwner,
 	);
 	register(
+		"set_deal_stage",
+		"Phase eines Deals ändern, z. B. auf „Besichtigung stattgefunden“. deal_id aus search_deals; stage_id muss zur Pipeline des Deals gehören – die Phasen mit IDs nennt pipeline_status, bei einer falschen ID auch die Fehlermeldung. Abschluss- und Absage-Phasen setzt ein Mensch in Propstack: das Tool lehnt sie ab, ebenso Deals, die schon abgeschlossen oder abgesagt sind. Geändert wird nur die Phase; die vorherige steht im Ergebnis (stage_before), undo nennt den Aufruf zum Zurücksetzen. Es gibt keine Lösch-Funktion.",
+		setDealStageInput,
+		true,
+		setDealStage,
+	);
+	register(
 		"add_images",
 		"Bilder per öffentlicher https-URL an ein Objekt oder Projekt hängen (Propstack lädt sie selbst). Jede URL wird vorher geprüft (erreichbar, wirklich ein Bild). Je Bild ein Titel ist Pflicht (titles, z. B. „Außenansicht“) – Bilder müssen in Propstack benannt sein; Dateinamen werden abgewiesen. Das erste Bild eines Objekts wird Titelbild – bestes Außenfoto zuerst. Allgemeine Bilder (Außenansicht des Standorts) gehören ans Projekt. Bilder aus dem Chat-Upload gehen NICHT, nur URLs – dafür image_upload_url. Keine Firmenschriftzüge, Bildrechte beachten.",
 		addImagesInput,
@@ -319,6 +358,13 @@ export function registerWriteTools(server: McpServer, ctx: ToolContext): void {
 		imageUploadUrlInput,
 		false,
 		imageUploadUrl,
+	);
+	register(
+		"document_upload_url",
+		"Dokument (PDF) als DATEI intern an ein Objekt, Projekt oder einen Kontakt hängen (Claude Code / Cowork), z. B. ein Mietangebot: liefert eine Einmal-Upload-Adresse (15 min gültig, genau ein Dokument, an dich, dieses Ziel und den Titel gebunden). Danach die Datei selbst hochladen: curl -sS -F \"document[doc]=@datei.pdf\" \"<upload_url>\". Das Dokument wird immer intern angelegt – privat, nicht im Exposé, nicht auf der Landing Page, kein Grundriss; der Connector liest das nach dem Hochladen gegen. Öffentlich machen geht nur in Propstack. title ist der Name in Propstack, kein Dateiname. Nur PDF, max. 10 MB. An Deals lassen sich in Propstack keine Dokumente hängen – dann an Objekt oder Kontakt. Die curl-Antwort nennt die Dokument-ID und read_back; dem Nutzer melden.",
+		documentUploadUrlInput,
+		false,
+		documentUploadUrl,
 	);
 	register(
 		"create_task",

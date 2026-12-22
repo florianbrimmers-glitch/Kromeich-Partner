@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Page, PropstackClient } from "../src/propstack-client";
 import { createReviewTask, nextWorkdayNine } from "../src/review-task";
 import { addImages, checkImageUrl, createProject, setProjectOwner, updateProject } from "../src/tools/project-tools";
+import { MemoryKV } from "./helpers";
 
 const page = (rows: Record<string, unknown>[]): Page => ({ rows, total: rows.length });
 const USER = { brokerId: 347158, email: "florian.brimmers@kromeichpartner.de", name: "Florian Brimmers" };
@@ -118,6 +119,33 @@ describe("create_project", () => {
 			review_task: { assigned_to: "Florian Brimmers", due: "2026-10-19T09:00:00", id: 77 },
 		});
 		expect((out.result as { not_applied?: string[] }).not_applied).toBeUndefined();
+		expect((out.result as { fehlgeschlagen?: unknown[] }).fehlgeschlagen).toEqual([]);
+	});
+
+	it("merkt sich die eigene Prüfaufgabe – damit Einheiten nur auf eine Aufgabe verweisen, die es gibt", async () => {
+		const { client } = fakeClient({
+			createProject: () => ({ id: 600 }),
+			getProject: () => ({ broker: { id: 347158 }, id: 600, lat: 51.2, lng: 6.8, name: "MCP-TEST Logistikhalle in (40) Düsseldorf – Kappeler Straße" }),
+			updateProject: () => ({}),
+		});
+		const kv = new MemoryKV();
+		await createProject({ client, db: fakeDb().db, kv: kv.asKV(), now: NOW, user: USER }, { ...input, test: true });
+		expect(kv.store.get("review-task:project:600")).toBe("77");
+		// scheitert die Aufgabe, wird nichts gemerkt – und das Ergebnis sagt es
+		const leer = new MemoryKV();
+		const kaputt = fakeClient({
+			createProject: () => ({ id: 601 }),
+			createTask: () => {
+				throw new Error("Propstack-Serverfehler (502)");
+			},
+			getProject: () => ({ broker: { id: 347158 }, id: 601, lat: 51.2, lng: 6.8 }),
+			updateProject: () => ({}),
+		});
+		const out = await createProject({ client: kaputt.client, db: fakeDb().db, kv: leer.asKV(), now: NOW, user: USER }, { ...input, test: true });
+		expect(leer.store.size).toBe(0);
+		expect((out.result as { fehlgeschlagen: { schritt: string }[] }).fehlgeschlagen).toEqual(
+			expect.arrayContaining([{ grund: "Prüfaufgabe nicht angelegt: Propstack-Serverfehler (502)", schritt: "Prüfaufgabe" }]),
+		);
 	});
 
 	it("Dublette per Adresse blockiert", async () => {
@@ -182,6 +210,152 @@ describe("set_project_owner", () => {
 		});
 		const out = await setProjectOwner({ client, db: fakeDb().db, user: USER }, { contact_id: 2, project_id: 1 });
 		expect(out.result).toMatchObject({ already_linked: true, linked: true });
+	});
+});
+
+describe("set_project_owner – Eigentümer-Prüfung (Auftrag 03.12.2026)", () => {
+	// Live 26.11.2026, Projekt 623542: am Projekt „Frasers Property“ (35208811), an den Einheiten
+	// „Frasers Property Industrial“ (17366464). Form der Einzel-GETs wie live 03.12.2026 (nur gelesen).
+	const NAMES: Record<number, string> = { 17366464: "Frasers Property Industrial", 35208811: "Frasers Property" };
+	const owner = (id: number) => ({ client_id: id, internal_name: "owner", name: null });
+	const getContact = (id: unknown) => ({ id, name: NAMES[id as number] ?? "Unbekannt" });
+	const unitsOf = (ids: number[]) => ({ rows: ids.map((id) => ({ id })), total: ids.length });
+
+	it("Einheit bekommt einen anderen Eigentümer als ihr Projekt → eigentuemer_abweichend, Write-Log-Hinweis; verknüpft wird trotzdem", async () => {
+		const sent: unknown[] = [];
+		const { client } = fakeClient({
+			getContact,
+			getProject: () => ({ id: 623542, name: "Logistikpark Unna", relationships: [owner(35208811)] }),
+			getUnit: () => ({ id: 6581028, project_id: 623542, relationships: sent.length ? [owner(17366464)] : [] }),
+			updateUnit: (_id, p) => {
+				sent.push(p);
+				return {};
+			},
+		});
+		const db = fakeDb();
+		const out = await setProjectOwner({ client, db: db.db, user: USER }, { contact_id: 17366464, object_id: 6581028 });
+		expect(out.result).toMatchObject({
+			eigentuemer_abweichend: {
+				einheiten: [{ eigentuemer: [{ id: 17366464, name: "Frasers Property Industrial" }], id: 6581028 }],
+				projekt: { eigentuemer: [{ id: 35208811, name: "Frasers Property" }], id: 623542 },
+			},
+			linked: true,
+		});
+		expect((out.result as { eigentuemer_abweichend: { hinweis: string } }).eigentuemer_abweichend.hinweis).toBe(
+			"Eigentümer weicht vom Projekt ab – Projekt 623542: „Frasers Property“ (35208811); Einheit 6581028: „Frasers Property Industrial“ (17366464). Bitte prüfen, welcher stimmt (zwei Firmenkontakte für denselben Eigentümer?). Der Connector kann Verknüpfungen nicht entfernen – eine falsche entfernt ein Mensch in Propstack.",
+		);
+		expect(sent).toHaveLength(1);
+		expect(JSON.stringify(db.rows[0])).toMatch(/Eigentümer weicht vom Projekt ab/);
+	});
+
+	it("gleicher Eigentümer wie am Projekt, Einheit ohne Projekt oder Rolle Ansprechpartner → keine Meldung, kein zusätzlicher Lesezugriff", async () => {
+		for (const [unit, role, project] of [
+			[{ id: 9, project_id: 623542, relationships: [] }, "owner", [owner(17366464)]],
+			[{ id: 9, relationships: [] }, "owner", [owner(35208811)]],
+			[{ id: 9, project_id: 623542, relationships: [] }, "contact_person", [owner(35208811)]],
+		] as const) {
+			const { calls, client } = fakeClient({
+				getContact,
+				getProject: () => ({ id: 623542, relationships: project }),
+				getUnit: () => unit,
+				updateUnit: () => {
+					throw new Error('Propstack-Anfrage fehlgeschlagen (400): ["Relationships property ist bereits mit dem Kontakt verbunden"]');
+				},
+			});
+			const out = await setProjectOwner({ client, db: fakeDb().db, user: USER }, { contact_id: 17366464, object_id: 9, role });
+			expect(out.result).toMatchObject({ linked: true });
+			expect((out.result as Record<string, unknown>).eigentuemer_abweichend).toBeUndefined();
+			if (role === "contact_person" || !("project_id" in unit)) expect(calls.map((c) => c.method)).not.toContain("getProject");
+		}
+	});
+
+	it("Einheit hat schon den Eigentümer des Projekts, dazu kommt ein zweiter → nur weitere_eigentuemer, keine Abweichung", async () => {
+		const { client } = fakeClient({
+			getContact,
+			getProject: () => ({ id: 623542, relationships: [owner(35208811)] }),
+			getUnit: () => ({ id: 6581028, project_id: 623542, relationships: [owner(35208811)] }),
+			updateUnit: () => {
+				throw new Error('Propstack-Anfrage fehlgeschlagen (400): ["Relationships property ist bereits mit dem Kontakt verbunden"]');
+			},
+		});
+		const out = await setProjectOwner({ client, db: fakeDb().db, user: USER }, { contact_id: 17366464, object_id: 6581028 });
+		expect(out.result).toMatchObject({ weitere_eigentuemer: { eigentuemer: [{ id: 35208811, name: "Frasers Property" }], hinweis: expect.stringMatching(/^Objekt 6581028 hat jetzt mehrere Eigentümer/) } });
+		expect((out.result as Record<string, unknown>).eigentuemer_abweichend).toBeUndefined();
+	});
+
+	it("Projekt hat schon einen anderen Eigentümer → weitere_eigentuemer (der alte bleibt, der Connector löst nichts)", async () => {
+		const { client } = fakeClient({
+			getContact,
+			getProject: () => ({ id: 623542, relationships: [owner(35208811)] }),
+			// eine Einheit mit dem alten, eine mit dem neuen Eigentümer: beide passen zu einem der Projekt-Eigentümer
+			getUnit: (id) => ({ relationships: [owner(id === 6581028 ? 35208811 : 17366464)] }),
+			searchUnits: () => unitsOf([6581028, 6581035]),
+			updateProject: () => {
+				throw new Error('Propstack-Anfrage fehlgeschlagen (400): ["Relationships project ist bereits mit dem Kontakt verbunden"]');
+			},
+		});
+		const out = await setProjectOwner({ client, db: fakeDb().db, user: USER }, { contact_id: 17366464, project_id: 623542 });
+		expect(out.result).toMatchObject({
+			weitere_eigentuemer: {
+				eigentuemer: [{ id: 35208811, name: "Frasers Property" }],
+				hinweis: "Projekt 623542 hat jetzt mehrere Eigentümer: „Frasers Property Industrial“ (17366464) und „Frasers Property“ (35208811). Der Connector kann Verknüpfungen nicht entfernen – ist einer falsch, entfernt ihn ein Mensch in Propstack.",
+			},
+		});
+		// die Einheiten tragen einen der Projekt-Eigentümer → keine Abweichung
+		expect((out.result as Record<string, unknown>).eigentuemer_abweichend).toBeUndefined();
+	});
+
+	it("Projekt bekommt einen Eigentümer, die Einheiten haben einen anderen → eigentuemer_abweichend mit den betroffenen Einheiten", async () => {
+		const owners: Record<number, number[]> = { 6581028: [17366464], 6581035: [17366464], 6581099: [] };
+		const { client } = fakeClient({
+			getContact,
+			getProject: () => ({ id: 623542, relationships: [] }),
+			getUnit: (id) => ({ id, relationships: (owners[id as number] ?? []).map(owner) }),
+			searchUnits: () => unitsOf([6581028, 6581035, 6581099]),
+			updateProject: () => {
+				throw new Error('Propstack-Anfrage fehlgeschlagen (400): ["Relationships project ist bereits mit dem Kontakt verbunden"]');
+			},
+		});
+		const out = await setProjectOwner({ client, db: fakeDb().db, user: USER }, { contact_id: 35208811, project_id: 623542 });
+		expect(out.result).toMatchObject({
+			eigentuemer_abweichend: {
+				einheiten: [
+					{ eigentuemer: [{ id: 17366464, name: "Frasers Property Industrial" }], id: 6581028 },
+					{ eigentuemer: [{ id: 17366464, name: "Frasers Property Industrial" }], id: 6581035 },
+				],
+				projekt: { eigentuemer: [{ id: 35208811, name: "Frasers Property" }], id: 623542 },
+			},
+		});
+		expect((out.result as Record<string, unknown>).weitere_eigentuemer).toBeUndefined();
+	});
+
+	it("große Projekte: höchstens 10 Einheiten lesen und das sagen; Lesefehler brechen das Verknüpfen nicht ab", async () => {
+		const ids = Array.from({ length: 12 }, (_, i) => 7000 + i);
+		const { calls, client } = fakeClient({
+			getContact,
+			getProject: () => ({ id: 1, relationships: [] }),
+			getUnit: () => ({ relationships: [] }),
+			searchUnits: () => unitsOf(ids),
+			updateProject: () => {
+				throw new Error("Propstack-Anfrage fehlgeschlagen (400): Diese Verknüpfung existiert bereits.");
+			},
+		});
+		const out = await setProjectOwner({ client, db: fakeDb().db, user: USER }, { contact_id: 35208811, project_id: 1 });
+		expect(out.result).toMatchObject({ eigentuemer_pruefung: "Eigentümer nur an 10 von 12 Einheiten geprüft", linked: true });
+		expect(calls.filter((c) => c.method === "getUnit")).toHaveLength(10);
+
+		const kaputt = fakeClient({
+			getContact,
+			getProject: () => ({ id: 1, relationships: [] }),
+			searchUnits: () => {
+				throw new Error("Propstack-Serverfehler (502)");
+			},
+			updateProject: () => {
+				throw new Error("Propstack-Anfrage fehlgeschlagen (400): Diese Verknüpfung existiert bereits.");
+			},
+		});
+		const trotzdem = await setProjectOwner({ client: kaputt.client, db: fakeDb().db, user: USER }, { contact_id: 35208811, project_id: 1 });
+		expect(trotzdem.result).toMatchObject({ eigentuemer_pruefung: "Eigentümer-Prüfung nicht vollständig: Propstack-Serverfehler (502)", linked: true });
 	});
 });
 
