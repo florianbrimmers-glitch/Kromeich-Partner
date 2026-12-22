@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { describe, expect, it, vi } from "vitest";
-import { type Props, identityInfo } from "../src/auth/session";
+import { type Props, identityInfo, viaClaude } from "../src/auth/session";
 import { type ServiceClaims, serviceSecret, signServiceToken, verifyServiceToken } from "../src/auth/service-token";
 import { PropstackError } from "../src/propstack-client";
 import { serviceAccess } from "../src/service-access";
@@ -40,6 +40,11 @@ describe("Service-Token: Format und Prüfung", () => {
 		const eigenes = await signServiceToken(claims() as ServiceClaims, SECRET);
 		expect(eigenes).toBe(await workflowToken(claims()));
 		expect(eigenes).toMatch(/^svc\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
+	});
+
+	it("eigentuemer-listen (22.12.2026): Token aus eigentuemer_listen/anlage.py – ts ist der Beginn des Laufs", async () => {
+		const lauf = claims({ sub: "eigentuemer-listen", ts: `${NOW - 5}.000000` });
+		expect(await verifyServiceToken(await workflowToken(lauf), SECRET, NOW)).toEqual(lauf);
 	});
 
 	it("falsche Signatur, anderes Secret, verändertes payload → abgelehnt", async () => {
@@ -290,6 +295,12 @@ describe("Service-Sitzung: nur freigegebene Werkzeuge, keine Freigaben ohne Mens
 		]);
 		// der abgewiesene Aufruf steht als Fehler drin
 		expect(audits[1][6]).toBe(0);
+	});
+
+	it("Herkunftsvermerk: Slack-Nachricht nur beim objekte-handler, eigentuemer-listen läuft ohne KI", () => {
+		expect(viaClaude(SERVICE)).toBe(`über Claude (objekte-handler, Slack ${TS}) für Florian Brimmers`);
+		expect(viaClaude({ ...SERVICE, service: "eigentuemer-listen" })).toBe("automatisch (eigentuemer-listen) für Florian Brimmers");
+		expect(viaClaude({ name: "Florian Brimmers" })).toBe("über Claude (Propstack MCP) von Florian Brimmers");
 	});
 
 	it("whoami zeigt den Service-Zugang", () => {

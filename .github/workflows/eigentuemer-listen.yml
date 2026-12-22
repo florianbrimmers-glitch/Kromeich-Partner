@@ -1,0 +1,71 @@
+name: Eigentümer-Listen
+
+# Flächenlisten von GARBE, P3, CTP und Sirius mit Propstack abgleichen (eigentuemer_listen/README.md).
+# Ohne KI, kostet also nichts vom gemeinsamen Anthropic-Limit.
+
+on:
+  schedule:
+    # Montag und Donnerstag 02:40 UTC; GitHub startet hier 4–6 Stunden später
+    - cron: "40 2 * * 1,4"
+  workflow_dispatch:
+    inputs:
+      anlegen:
+        description: "Neue Standorte über den Connector anlegen (Vorbereitung, inaktiv)"
+        required: false
+        default: "false"
+        type: choice
+        options:
+          - "false"
+          - "true"
+      hoechstens:
+        description: "So viele neue Standorte höchstens – sind es mehr, wird nichts angelegt"
+        required: false
+        default: "5"
+      quelle:
+        description: "Nur diese Quelle (leer = alle)"
+        required: false
+        default: ""
+        type: choice
+        options:
+          - ""
+          - "GARBE"
+          - "P3"
+          - "CTP"
+          - "Sirius"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eigentuemer-listen
+  cancel-in-progress: false
+
+jobs:
+  eigentuemer-listen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Listen abgleichen
+        env:
+          PROPSTACK_API_KEY: ${{ secrets.PROPSTACK_API_KEY }}
+          PROPSTACK_MCP_SERVICE_SECRET: ${{ secrets.SERVICE_TOKEN_SECRET }}
+          # Geplante Läufe schreiben erst, wenn die Repo-Variable LISTEN_ANLEGEN auf „true“ steht.
+          ANLEGEN: ${{ github.event.inputs.anlegen || vars.LISTEN_ANLEGEN || 'false' }}
+          HOECHSTENS: ${{ github.event.inputs.hoechstens || '5' }}
+          QUELLE: ${{ github.event.inputs.quelle || '' }}
+        run: |
+          python -m eigentuemer_listen.main --hoechstens "$HOECHSTENS" \
+            $([ "$ANLEGEN" = "true" ] && echo --anlegen) ${QUELLE:+--quelle "$QUELLE"}

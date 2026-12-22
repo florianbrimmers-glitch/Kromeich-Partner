@@ -23,8 +23,10 @@ export type Props = {
 /**
  * Wer etwas über Claude geschrieben hat – für Anlage- und Änderungsvermerke:
  * „über Claude (Propstack MCP) von <Name>“, im Service-Zugang „über Claude (objekte-handler, Slack <ts>) für <Name>“.
+ * eigentuemer-listen läuft ohne KI und ohne Slack-Nachricht: „automatisch (eigentuemer-listen) für <Name>“.
  */
 export function viaClaude(user: Pick<Props, "name" | "service" | "auftrag">): string {
+	if (user.service === "eigentuemer-listen") return `automatisch (${user.service}) für ${user.name}`;
 	return user.service ? `über Claude (${user.service}, Slack ${user.auftrag}) für ${user.name}` : `über Claude (Propstack MCP) von ${user.name}`;
 }
 

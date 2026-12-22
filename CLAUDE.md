@@ -15,6 +15,7 @@ alles, was dort automatisch liest und schreibt. Arbeitssprache in Code-Kommentar
 | `personalkarussell_handler/` | Slack-Meldungen über Arbeitgeberwechsel → Propstack | Testbetrieb – vor dem Scharfschalten README lesen |
 | `weekly_report/` | Wochenreport und Dashboard-Daten | läuft als Claude-Routine über die Connectoren |
 | `angebots_radar/` | Vorauswahl je Gesuch: passende, noch nicht angebotene Flächen (nur lesend, ohne KI) | von Hand; Betrieb offen – README |
+| `eigentuemer_listen/` | Flächenlisten von GARBE, P3, CTP, Sirius (Webseiten) ↔ Propstack; legt nur ganz neue Standorte an (ohne KI) | liest nur, bis `LISTEN_ANLEGEN=true` – README |
 | `propstack-mcp/` | Propstack-Connector (Cloudflare Worker, TypeScript) – darüber arbeitet das Team aus Claude | live, Deploy bei Push auf `main` |
 | `scripts/` | Einmal- und Prüfskripte; lesen standardmäßig nur, schreiben nur mit `--apply` | von Hand |
 
