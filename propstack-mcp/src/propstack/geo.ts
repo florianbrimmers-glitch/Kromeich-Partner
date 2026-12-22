@@ -97,6 +97,61 @@ export async function geocode(
 	}
 }
 
+export interface PlaceHit extends Coordinates {
+	/** z. B. „Hagen, Nordrhein-Westfalen“ – zur Kontrolle im Ergebnis */
+	label: string;
+}
+
+export type PlaceResult =
+	| { ok: true; hit: PlaceHit; others: string[] }
+	| { ok: false; reason: "mehrdeutig" | "nicht erreichbar" | "nicht gefunden"; options: string[] };
+
+const SETTLEMENTS = new Set(["city", "town", "municipality", "village"]);
+/** So viel wichtiger muss der erste von mehreren gleichnamigen Orten sein (live 22.12.2026: Hagen NRW 0,60, nächstes Hagen 0,47). */
+const PLACE_LEAD = 0.1;
+
+/**
+ * Ort → Mittelpunkt für ein Suchprofil (Umkreis), über Nominatim. „48432 Rheine“ und „Neustadt, Sachsen“ gehen.
+ * Nie raten: Passt kein Name genau und gibt es mehrere Kandidaten („Frankfurt“), oder sind gleichnamige Orte ähnlich
+ * wichtig, kommt „mehrdeutig“ mit den Möglichkeiten zurück. An den Kartendienst geht nur der Ortsname.
+ */
+export async function findPlace(place: string, fetchFn: typeof fetch = fetch): Promise<PlaceResult> {
+	const [, zip, rest = ""] = /^(?:(\d{5})\s+)?(.+)$/.exec(place.trim()) ?? [];
+	const [city = "", state] = rest.split(",").map((part) => part.trim());
+	const params = new URLSearchParams({ addressdetails: "1", city, countrycodes: "de", format: "json", limit: "8" });
+	if (zip) params.set("postalcode", zip);
+	if (state) params.set("state", state);
+	let rows: { address?: { state?: string }; addresstype?: string; importance?: number; lat?: string; lon?: string; name?: string }[];
+	try {
+		const response = await fetchFn(`https://nominatim.openstreetmap.org/search?${params}`, {
+			headers: { Accept: "application/json", "User-Agent": USER_AGENT },
+			signal: AbortSignal.timeout(8000),
+		});
+		if (!response.ok) return { ok: false, options: [], reason: "nicht erreichbar" };
+		rows = await response.json();
+		if (!Array.isArray(rows)) return { ok: false, options: [], reason: "nicht erreichbar" };
+	} catch {
+		return { ok: false, options: [], reason: "nicht erreichbar" };
+	}
+	const round = (v: number) => Math.round(v * 1e6) / 1e6;
+	const hits: (PlaceHit & { importance: number; name: string })[] = [];
+	for (const row of rows) {
+		const [lat, lng, name] = [Number(row.lat), Number(row.lon), String(row.name ?? "")];
+		if (!SETTLEMENTS.has(String(row.addresstype)) || !name || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+		// derselbe Ort kommt teils doppelt („Hagen im Bremischen“ und „Hagen“ mit gleicher Lage)
+		if (hits.some((hit) => Math.abs(hit.lat - lat) < 0.01 && Math.abs(hit.lng - lng) < 0.01)) continue;
+		const region = row.address?.state;
+		hits.push({ importance: Number(row.importance ?? 0), label: region && region !== name ? `${name}, ${region}` : name, lat: round(lat), lng: round(lng), name });
+	}
+	if (!hits.length) return { ok: false, options: [], reason: "nicht gefunden" };
+	const named = hits.filter((hit) => hit.name.toLowerCase() === city.toLowerCase());
+	const candidates = named.length ? named : hits;
+	const [first, second] = candidates;
+	const clear = !second || (named.length > 0 && first.importance - second.importance >= PLACE_LEAD);
+	if (!clear) return { ok: false, options: hits.map((hit) => hit.label), reason: "mehrdeutig" };
+	return { hit: { label: first.label, lat: first.lat, lng: first.lng }, ok: true, others: candidates.slice(1).map((hit) => hit.label) };
+}
+
 export const COORDINATE_RETRY_DELAY_MS = 1000;
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 

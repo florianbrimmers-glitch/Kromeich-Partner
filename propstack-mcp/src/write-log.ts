@@ -10,7 +10,7 @@ export interface WriteStart {
 	userEmail: string;
 	brokerId: number;
 	tool: string;
-	entity: "contact" | "object" | "tag" | "project" | "image" | "task" | "deal" | "document";
+	entity: "contact" | "object" | "tag" | "project" | "image" | "task" | "deal" | "document" | "search_profile";
 	entityId: number | null;
 	action: "create" | "update";
 	before: Record<string, unknown> | null;

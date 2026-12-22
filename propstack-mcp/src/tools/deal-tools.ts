@@ -80,7 +80,7 @@ async function party(partyId: number | undefined, load: (id: number) => Promise<
 	}
 }
 
-async function testGroupId(client: PropstackClient, entity: "for_clients" | "for_properties"): Promise<number | undefined> {
+export async function testGroupId(client: PropstackClient, entity: "for_clients" | "for_properties"): Promise<number | undefined> {
 	const found = (await client.listGroups(entity)).rows.find((group) => String(scalar(group.name)).trim().toUpperCase() === TEST_TAG)?.id;
 	return typeof found === "number" ? found : undefined;
 }

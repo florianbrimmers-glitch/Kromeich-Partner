@@ -559,10 +559,30 @@ Anlass: Das Mietangebot von Logicor an COSCO (PDF) sollte an Rheine (Projekt 603
 - **Grenzen:** nur PDF (an den ersten Bytes erkannt), max. 10 MB, `title` Pflicht und kein Dateiname. Die Adresse wird erst verbraucht, wenn die Datei geprüft ist – ein falsches Format lässt einen neuen Versuch zu. Write-Log (`entity: document`, `tool: document_upload`) fail-closed, Audit wie beim Bild-Upload. Nur für Menschen, nicht im Service-Zugang.
 - **Voraussetzung:** Der V1-Schlüssel braucht das Recht „Dokumente“ (lesen, anlegen, bearbeiten – ohne Löschen). Der Lese-Schlüssel dieser Umgebung bekam am 04.12.2026 auf `GET /v1/documents` „API-Key besitzt nicht genügend Rechte“ (401); fehlt das Recht auch dem Connector, meldet der Upload genau das, nichts wird hochgeladen.
 - **Probe live (05.12.2026, 10:14 Uhr):** Test-PDF (669 Byte) an Testobjekt 6375202 → Dokument 13718703 „MCP-TEST Probe Dokument-Upload“. Propstack nennt die ID in der Antwort und übernimmt alle vier Schalter schon beim Anlegen (kein Nachsetzen nötig); Gegenlesen über `GET /v1/documents/:id` bestätigt. Der Schlüssel des Connectors hat das Recht „Dokumente“ – anders als der Lese-Schlüssel dieser Umgebung.
-- **Offen – Beleg steht aus:** Florians Blick in die Oberfläche – was `is_private` dort bedeutet (für das Team sichtbar? nicht in Exposé und Landing Page?). Erst danach das Mietangebot an Rheine. Ob Propstack Dokumente an Portale gibt, sagt die Doku nicht.
+- **In der Oberfläche gesehen (Florian, 05.12.2026):** Das Test-PDF steht am Objekt unter Medien → Dokumente, außerhalb der Ordner („Unterlagen Upload Vermietung“, „Objektunterlagen“, „Sensible Daten“). Danach das erste echte Dokument: Mietangebot Logicor an COSCO (1,8 MB) an Projekt 603018 → Dokument 13719008, Schalter bestätigt. Offen: ob Kollegen private Dokumente sehen und ob Propstack Dokumente an Portale gibt.
+
 - **Tests:** 16 Fälle in `test/document-upload.test.ts`; Gegenprobe mit 18 eingebauten Fehlern (Schalter, Nachsetzen, PDF-, Größen- und Anzahlprüfung, Einmal-Adresse, Ablauf, Rechte-Meldung, Ziel, Titel) – alle gefunden.
 - Neues Tool: einmal „Immer erlauben“ in den Organisationseinstellungen. Die vorhandenen Tools sind unverändert.
 - Neues Tool: einmal „Immer erlauben“ in den Organisationseinstellungen. Die vorhandenen Tools sind unverändert.
+
+### Suchprofil anlegen: `create_search_profile` (ab v0.22.0, Auftrag Florian 22.12.2026)
+
+Suchprofile (Gesuche) nutzt das Team für den Abgleich mit Objekten in Propstack; ein automatischer Versand an Suchprofile ist nicht eingeschaltet (Florian, 22.12.2026). Deshalb entsteht das Profil aktiv – ein inaktives nimmt der Abgleich nicht mit.
+
+- **Was es tut:** `POST /v1/saved_queries` (Wrapper `saved_query`), Gegenlesen über `GET /v1/saved_queries/:id` (nicht dokumentiert, liefert live das ganze Profil), Fehlendes einzeln per `PUT` nachsetzen. Fehlt danach ein Pflichtkriterium, wird das Profil inaktiv gestellt und laut gemeldet: Ohne Fläche oder Ort passt jede Halle. Ändern und Löschen gehen nur in Propstack.
+- **Pflicht:** Kontakt, Miete/Kauf, Fläche ab, Ort mit Umkreis. Objektart ist fest Halle/Logistik (`INDUSTRY` mit den 13 Hallenarten, wie in 56 von Hand angelegten Profilen). Weitere Wünsche stehen in der Notiz und werden nicht abgeglichen.
+- **Dublette:** aktives Profil desselben Kontakts mit gleicher Vermarktung und Fläche, Mittelpunkt und Umkreis höchstens 10 km auseinander → nichts angelegt. Andere vorhandene Profile nennt das Ergebnis.
+- **Bestand (nur gelesen, 22.12.2026; 269 Profile, 1.128 Einheiten in Vermarktung/Reserviert):**
+  - Fläche steht in 97 Profilen, davon 84-mal im eigenen Feld „Lagerfläche“ (nur ein Wert; ob „ab“ oder „genau“, ist offen) und 12-mal als Bereich in `total_floor_space(_to)`. Das Tool nimmt den Bereich, an den Einheiten sind beide Felder zu rund 94 % gefüllt.
+  - **Obergrenze nur auf Wunsch:** Von 157 Miethallen über 12.000 m² sind 66 ab höchstens 10.000 m² teilbar. Beispiel Rheine 2778066: 19.099 m², teilbar ab 8.800 m² – mit „8.000–12.000 m²“ wäre die Halle für COSCO (Gesuch 10.000 m²) herausgefallen.
+  - **Umkreis statt Bundesland:** Das Bundesland ist nur an 392 der 1.128 Einheiten gepflegt (NRW: 288 von 564). „NRW“ als Dortmund mit 110 km trifft 458 der 478 NRW-Einheiten mit Koordinaten und 28 andere. Einheiten ohne Koordinaten (235) findet kein Umkreis.
+  - **„Aktiv?“ = Aktiv** setzt das Tool mit, wie das Team bei Mietgesuchen. 107 vermarktete Einheiten haben das Feld leer und passen dann nicht.
+- **Ort:** Nominatim (OpenStreetMap), dorthin geht nur der Ortsname. Nie raten: „Frankfurt“ oder „Neustadt“ werden mit den Möglichkeiten abgewiesen; bei „Hagen“ gewinnt der klar wichtigste Ort, die anderen nennt das Ergebnis.
+- **Keine Trefferliste über die Schnittstelle:** `GET /v1/saved_queries?property=…` liefert für 150 geprüfte Einheiten 0, weitere 20 Varianten wirken nicht. Welche Objekte passen, zeigt nur die Oberfläche.
+- **Probebetrieb (`SEARCH_PROFILE_TEST_ONLY`):** nur Testkontakte (Merkmal `MCP-TEST`), bis Florian die erste Probe gesehen hat. Nur für Menschen, nicht im Service-Zugang. Kosten: 7 Anfragen, mit Nachsetzen höchstens 22.
+- **Tests:** 19 Fälle in `test/search-profile-tools.test.ts`; Gegenprobe mit 31 eingebauten Fehlern – alle gefunden.
+- **Offen – Beleg steht aus:** ob Propstack alle Felder über die Schnittstelle annimmt und welche Objekte der Abgleich dann zeigt (erste Probe am Testkontakt 38363861).
+- Neues Tool: einmal „Immer erlauben“. Die vorhandenen Tools sind unverändert.
 
 ### Ausnahme: Oguzhan schreibt unter Lenas Propstack-Nutzer (ab v0.13.0, Entscheidung Florian 20.11.2026)
 

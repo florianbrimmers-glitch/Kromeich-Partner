@@ -201,6 +201,26 @@ export class PropstackClient {
 		return this.send("PUT", `/client_properties/${id}`, { client_property: fields });
 	}
 
+	/** GET /v1/saved_queries – Suchprofile. Filter client=<Kontakt-ID> (Doku „Suchprofile“, live 22.12.2026). */
+	async listSavedQueries(query: Query): Promise<Page> {
+		return toPage(await this.get(`/saved_queries${buildQuery(query)}`));
+	}
+
+	/** GET /v1/saved_queries/:id – nicht dokumentiert, liefert live das ganze Profil (22.12.2026). */
+	async getSavedQuery(id: number): Promise<unknown> {
+		return this.get(`/saved_queries/${id}`);
+	}
+
+	/** POST /v1/saved_queries (Wrapper saved_query), Antwort laut Doku {ok: true, id}. */
+	async createSavedQuery(fields: Record<string, unknown>): Promise<unknown> {
+		return this.send("POST", "/saved_queries", { saved_query: fields });
+	}
+
+	/** PUT /v1/saved_queries/:id (Wrapper saved_query) – nur zum Nachsetzen und Inaktivstellen in create_search_profile. */
+	async updateSavedQuery(id: number, fields: Record<string, unknown>): Promise<unknown> {
+		return this.send("PUT", `/saved_queries/${id}`, { saved_query: fields });
+	}
+
 	/** GET /v1/groups?entity=… – Merkmale. */
 	async listGroups(entity: GroupEntity): Promise<Page> {
 		return toPage(await this.get(`/groups${buildQuery({ entity })}`));

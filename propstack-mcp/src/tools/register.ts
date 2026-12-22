@@ -54,6 +54,7 @@ import {
 } from "./project-tools";
 import { createTask, createTaskInput } from "./task-tools";
 import { setDealStage, setDealStageInput } from "./deal-tools";
+import { createSearchProfile, createSearchProfileInput } from "./search-profile-tools";
 import { createCompany, createCompanyInput, createContactLinked, linkContactCompany, linkContactCompanyInput } from "./company-tools";
 import { dashboardDaten, dashboardDatenInput } from "../dashboard/aufbau";
 import { D1DashboardStore, type DashboardStore } from "../dashboard/store";
@@ -344,6 +345,13 @@ export function registerWriteTools(server: McpServer, ctx: ToolContext): void {
 		setDealStageInput,
 		true,
 		setDealStage,
+	);
+	register(
+		"create_search_profile",
+		"Suchprofil (Gesuch) zu einem Kontakt anlegen – damit gleicht Propstack Objekte mit dem Bedarf des Kunden ab. Nur Hallen/Logistik. Pflicht: Miete oder Kauf, Fläche ab, Ort mit Umkreis. Fehlt etwas davon in der Anfrage: den Nutzer fragen, nicht schätzen. Hat der Kontakt schon ein gleiches aktives Profil, wird nichts angelegt; andere vorhandene Profile stehen im Ergebnis (existing_profiles). Das Profil ist sofort aktiv; Propstack verschickt dadurch nichts. Übernimmt Propstack ein Pflichtkriterium nicht, wird das Profil inaktiv gestellt. Aus dem Ergebnis dem Nutzer melden: place_found (ist es der richtige Ort?), warning, not_applied und hints. Ändern und Löschen gehen nur in Propstack.",
+		createSearchProfileInput,
+		false,
+		createSearchProfile,
 	);
 	register(
 		"add_images",
