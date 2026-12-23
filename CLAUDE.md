@@ -64,7 +64,8 @@ Alles hier ist an Live-Antworten geprüft (zuletzt 20.11.2026). Bei Zweifeln neu
   bei einer reinen Statusänderung. Bei zwei Altsätzen leerte Propstack dabei `total_floor_space` und nahm den Wert
   nicht wieder an (20.11.2026). Vor Sammeländerungen an Altbestand den Stand sichern.
 - `GET /v1/client_properties` (Deals): kein Feld `category`; verlorene Deals liefert die Liste nicht.
-  `deal_stage_chance` = 1.0 heißt Abschluss-Phase.
+  `deal_stage_chance` = 1.0 heißt Abschluss-Phase. Beim Anlegen (`POST`) `start_date` mitschicken, sonst fehlt das
+  „Datum des Deals“ – das füllt nur die Oberfläche von selbst (live 23.12.2026).
 - Die Kontaktsuche `q=` verlangt jedes Wort; `POST /v1/contacts` führt über die E-Mail zusammen.
 - `GET /v1/contacts?email=` findet keine Unterkontakte. Steht die Adresse als Unterkontakt bei einer
   anderen Person, lehnt `POST /v1/contacts` mit 400 ab („… ist bereits als Unterkontakt bei Kontakt X

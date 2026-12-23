@@ -81,7 +81,7 @@ function run(input: Partial<Parameters<typeof createDeal>[1]> = {}, options: Wor
 	const stored: Record<string, unknown> = { id: 109000001, note: null, project_id: 603710, reservation_reason_id: null };
 	let created = false;
 	const put = (fields: Record<string, unknown>, dropped: string[]) => {
-		const { date, start_date = date, ...kept } = Object.fromEntries(Object.entries(fields).filter(([key]) => !dropped.includes(key)));
+		const { start_date, ...kept } = Object.fromEntries(Object.entries(fields).filter(([key]) => !dropped.includes(key)));
 		Object.assign(stored, kept, start_date ? { start_date: NOW_STORED } : {});
 	};
 	const always = options.dropAlways ?? [];
@@ -170,14 +170,14 @@ describe("create_deal – Deal anlegen (23.12.2026)", () => {
 		expect((await run({}, { object: MARKETED }).result).result).not.toHaveProperty("hints");
 	});
 
-	it("Probebetrieb ist eingeschaltet: Kontakt und Objekt brauchen MCP-TEST, ein Projekt den Namen", async () => {
-		expect(CREATE_DEAL_TEST_ONLY).toBe(true);
+	it("freigegeben (23.12.2026): echte Datensätze ohne Merkmal-Abfrage; der Probebetrieb bleibt als Schalter", async () => {
+		expect(CREATE_DEAL_TEST_ONLY).toBe(false);
 		const realContact = { ...TEST_CONTACT, groups: [{ id: 409478, name: "Mietinteressent" }] };
-		await refused(run({}, { contact: realContact }), /^Probebetrieb: .*Kontakt 38363861 ohne Merkmal MCP-TEST\. Diesen Deal/);
-		await refused(run({}, { object: { property_groups: [] } }), /Objekt 6375202 ohne Merkmal MCP-TEST/);
+		await refused(run({}, { contact: realContact, testOnly: true }), /^Probebetrieb: .*Kontakt 38363861 ohne Merkmal MCP-TEST\. Diesen Deal/);
+		await refused(run({}, { object: { property_groups: [] }, testOnly: true }), /Objekt 6375202 ohne Merkmal MCP-TEST/);
 		const project = { city: "Rheine", for_rent: true, id: 603018, name: "Logistikhalle in (48) Rheine" };
-		await refused(run({ object_id: undefined, project_id: 603018 }, { project }), /Projekt 603018 ohne MCP-TEST im Namen/);
-		const released = run({}, { contact: realContact, object: { property_groups: [] }, testOnly: false });
+		await refused(run({ object_id: undefined, project_id: 603018 }, { project, testOnly: true }), /Projekt 603018 ohne MCP-TEST im Namen/);
+		const released = run({}, { contact: realContact, object: { property_groups: [] } });
 		expect((await released.result).result).toMatchObject({ created: true });
 		expect(released.of("listGroups")).toEqual([]);
 	});
@@ -263,12 +263,12 @@ describe("create_deal – Deal anlegen (23.12.2026)", () => {
 		}
 	});
 
-	// Den ersten Probe-Deals (109312210, 109312326) fehlte „Datum des Deals“; die Doku nennt das Feld date, die Antwort start_date
-	it("Datum des Deals: wird mitgeschickt; verworfen kommt es unter dem Namen aus der Doku nach; fehlt es, nur melden", async () => {
+	// Den ersten Probe-Deals (109312210, 109312326) fehlte „Datum des Deals“, dem dritten (109313792) nicht mehr
+	it("Datum des Deals: wird mitgeschickt und bei Bedarf nachgesetzt; fehlt es trotzdem, nur melden", async () => {
 		const repaired = run({}, { dropOnCreate: ["start_date"] });
 		expect((await repaired.result).result).toMatchObject({ read_back: "bestätigt" });
-		expect(repaired.of("updateDeal")).toEqual([[109000001, { date: NOW }]]);
-		const without = (await run({}, { dropAlways: ["start_date", "date"] }).result).result;
+		expect(repaired.of("updateDeal")).toEqual([[109000001, { start_date: NOW }]]);
+		const without = (await run({}, { dropAlways: ["start_date"] }).result).result;
 		expect(without).toMatchObject({ created: true, not_applied: ["start_date"] });
 		expect(without).not.toHaveProperty("warning");
 		expect(without).not.toHaveProperty("read_back");

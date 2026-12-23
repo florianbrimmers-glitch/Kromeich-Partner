@@ -10,7 +10,7 @@ import { groupIdsOf, notApplied, TEST_TAG, type WriteDeps } from "./write-tools"
 
 // Deal anlegen (Florian, 23.12.2026: „deals anlegen funktioniert wohl noch nicht“).
 // Doku „Deals“ (gelesen 23.12.2026): POST /v1/client_properties, Pflicht client_id, property_id, deal_stage_id. Antwort,
-// Dubletten, Deals nur am Projekt und Folgen (Aktivität, Mail) sind nicht beschrieben – daher Gegenlesen und Probebetrieb.
+// Dubletten, Deals nur am Projekt und Folgen (Aktivität, Mail) sind nicht beschrieben – daher Gegenlesen. Live geprüft 23.12.2026.
 // Regeln aus dem Bestand (nur gelesen 23.12.2026, 2.115 Deals und 368 abgesagte):
 // - Miete ↔ „300 …“, Kauf ↔ „200 …“ (und Kaltenkirchen): ohne Ausnahme.
 // - Pipelines mit Ortsnamen gehören zu genau einem Mandat: 1.631 von 1.632 Deals liegen am Ort der Pipeline, der eine
@@ -20,8 +20,8 @@ import { groupIdsOf, notApplied, TEST_TAG, type WriteDeps } from "./write-tools"
 // - Die Deal-Notiz steht wörtlich im Eigentümer-Report (Beschluss 27.11.2026) – deshalb kein Herkunftsvermerk darin;
 //   wer angelegt hat, zeigen Betreuer und Write-Log.
 
-/** Probebetrieb: true = nur Testdaten (Kontakt und Objekt mit MCP-TEST bzw. Projektname mit MCP-TEST). */
-export const CREATE_DEAL_TEST_ONLY = true;
+/** true = nur Testdaten (Kontakt und Objekt mit MCP-TEST bzw. Projektname mit MCP-TEST). Freigegeben 23.12.2026, siehe README. */
+export const CREATE_DEAL_TEST_ONLY = false;
 
 type Raw = Record<string, unknown>;
 type Marketing = "RENT" | "BUY";
@@ -31,8 +31,6 @@ const GENERAL_PIPELINES = ["mieter", "investment"];
 const ACTIVE_STATUSES = [163674, 163675];
 /** Fehlt eines davon, stimmt der Deal trotzdem: melden, aber nicht warnen. */
 const MINOR_FIELDS = ["broker_id", "note", "start_date"];
-/** Beim Nachsetzen der Name aus der Doku: Sie nennt „Datum des Deals“ date, die Antworten nennen es start_date. */
-const RETRY_AS: Record<string, string> = { start_date: "date" };
 
 export const createDealInput = {
 	contact_id: id.describe("Interessent (Kontakt-ID über search_contacts)"),
@@ -209,7 +207,7 @@ export async function createDeal(deps: WriteDeps & { now?: () => Date; testOnly?
 		broker_id: user.brokerId,
 		client_id: input.contact_id,
 		deal_stage_id: input.stage_id,
-		// Füllt nur die Oberfläche von selbst: Den Probe-Deals vom 23.12.2026 fehlte es
+		// „Datum des Deals“ füllt nur die Oberfläche von selbst (die Doku nennt es date, angenommen wird start_date)
 		start_date: (deps.now?.() ?? new Date()).toISOString(),
 		...(target.kind === "object" ? { property_id: target.id } : { project_id: target.id }),
 		...(input.note ? { note: input.note } : {}),
@@ -252,7 +250,7 @@ export async function createDeal(deps: WriteDeps & { now?: () => Date; testOnly?
 		if (missing.length) {
 			for (const key of missing) {
 				try {
-					await client.updateDeal(dealId, { [RETRY_AS[key] ?? key]: fields[key] });
+					await client.updateDeal(dealId, { [key]: fields[key] });
 				} catch (error) {
 					errors.push(`${key}: ${(error as Error).message}`);
 				}
