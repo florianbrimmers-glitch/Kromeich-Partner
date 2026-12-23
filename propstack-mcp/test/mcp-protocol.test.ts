@@ -172,7 +172,7 @@ describe("MCP-Protokoll", () => {
 		expect(Object.keys(byLabel.field_names)).toEqual(["title"]);
 	});
 
-	it("Schreib-Tools: genau siebzehn, nicht readOnly, Updates als überschreibend markiert, kein Löschen", async () => {
+	it("Schreib-Tools: genau neunzehn, nicht readOnly, Updates als überschreibend markiert, kein Löschen", async () => {
 		const server = new McpServer({ name: "test", version: "0" });
 		const ctx = { env: {} as Env, props: () => ({ brokerId: 1, email: "t@kromeichpartner.de", name: "T" }) };
 		registerReadTools(server, ctx);
@@ -193,7 +193,9 @@ describe("MCP-Protokoll", () => {
 			["create_project", false],
 			["update_project", true],
 			["set_project_owner", false],
+			["create_deal", false],
 			["set_deal_stage", true],
+			["create_search_profile", false],
 			["add_images", false],
 			["image_upload_url", false],
 			["document_upload_url", false],

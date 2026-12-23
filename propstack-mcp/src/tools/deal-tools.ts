@@ -39,7 +39,7 @@ export function finalStage(stage: StageInfo): "Abschluss" | "Absage" | undefined
 	return undefined;
 }
 
-const stageLabel = (stageId: number, stage: StageInfo | undefined) => (stage ? `„${stage.name.trim()}“ (${stageId})` : `Phase ${stageId}`);
+export const stageLabel = (stageId: number, stage: StageInfo | undefined) => (stage ? `„${stage.name.trim()}“ (${stageId})` : `Phase ${stageId}`);
 
 /** Phasen einer Pipeline für Fehlermeldungen: erst die setzbaren, dann die, die nur in Propstack gehen. */
 export function stageChoices(index: Map<number, StageInfo>, pipelineId: number): string {
@@ -49,12 +49,12 @@ export function stageChoices(index: Map<number, StageInfo>, pipelineId: number):
 	return `Setzbar: ${open.join(", ") || "keine"}.${human.length ? ` Nur in Propstack: ${human.join(", ")}.` : ""}`;
 }
 
-const positiveId = (value: unknown): number | undefined => {
+export const positiveId = (value: unknown): number | undefined => {
 	const n = Number(scalar(value));
 	return Number.isInteger(n) && n > 0 ? n : undefined;
 };
 
-async function loadDeal(client: PropstackClient, dealId: number): Promise<Raw> {
+export async function loadDeal(client: PropstackClient, dealId: number): Promise<Raw> {
 	try {
 		const deal = await client.getDeal(dealId);
 		if (!deal || typeof deal !== "object" || Array.isArray(deal)) throw new PropstackError(`Deal ${dealId}: unerwartete Antwort von Propstack.`, 0);
@@ -65,7 +65,7 @@ async function loadDeal(client: PropstackClient, dealId: number): Promise<Raw> {
 	}
 }
 
-type Party = { id: number; name?: string; record?: Raw };
+export type Party = { id: number; name?: string; record?: Raw };
 
 /** Kontakt bzw. Objekt des Deals – für die Bestätigung im Ergebnis und den Probebetrieb. Lesefehler: ohne Datensatz. */
 async function party(partyId: number | undefined, load: (id: number) => Promise<unknown>): Promise<Party | undefined> {
@@ -80,7 +80,7 @@ async function party(partyId: number | undefined, load: (id: number) => Promise<
 	}
 }
 
-async function testGroupId(client: PropstackClient, entity: "for_clients" | "for_properties"): Promise<number | undefined> {
+export async function testGroupId(client: PropstackClient, entity: "for_clients" | "for_properties"): Promise<number | undefined> {
 	const found = (await client.listGroups(entity)).rows.find((group) => String(scalar(group.name)).trim().toUpperCase() === TEST_TAG)?.id;
 	return typeof found === "number" ? found : undefined;
 }
@@ -106,7 +106,7 @@ async function assertTestDeal(client: PropstackClient, dealId: number, contact: 
 	}
 }
 
-const named = (who: Party | undefined) => (who ? compact({ id: who.id, name: who.name }) : undefined);
+export const named = (who: Party | undefined) => (who ? compact({ id: who.id, name: who.name }) : undefined);
 
 export async function setDealStage(
 	deps: WriteDeps & { testOnly?: boolean },

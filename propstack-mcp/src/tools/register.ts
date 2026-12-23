@@ -54,6 +54,8 @@ import {
 } from "./project-tools";
 import { createTask, createTaskInput } from "./task-tools";
 import { setDealStage, setDealStageInput } from "./deal-tools";
+import { createSearchProfile, createSearchProfileInput } from "./search-profile-tools";
+import { createDeal, createDealInput } from "./deal-create";
 import { createCompany, createCompanyInput, createContactLinked, linkContactCompany, linkContactCompanyInput } from "./company-tools";
 import { dashboardDaten, dashboardDatenInput } from "../dashboard/aufbau";
 import { D1DashboardStore, type DashboardStore } from "../dashboard/store";
@@ -339,11 +341,25 @@ export function registerWriteTools(server: McpServer, ctx: ToolContext): void {
 		setProjectOwner,
 	);
 	register(
+		"create_deal",
+		"Deal anlegen: Interessent (Kontakt) ↔ Objekt oder Projekt in einer Pipeline-Phase, ein Deal je Aufruf. Beim Versand eines Exposés aus Propstack entsteht der Deal von selbst – dann nicht noch einmal anlegen. Pipelines: Miete „300 …“, Kauf „200 …“; Objekte mit eigener Pipeline (z. B. „300 Leverkusen“) nur dort. Passt die Phase nicht, nennt die Meldung die passenden mit IDs. Gibt es den Deal schon, auch abgesagt, wird nichts angelegt. Abschluss- und Absage-Phasen setzt ein Mensch in Propstack. Betreuer wird der angemeldete Nutzer. Dem Nutzer melden: Kontakt, Objekt, Pipeline, Phase, warning, hints und not_applied. Phase ändern: set_deal_stage; löschen oder absagen geht nur in Propstack.",
+		createDealInput,
+		false,
+		createDeal,
+	);
+	register(
 		"set_deal_stage",
 		"Phase eines Deals ändern, z. B. auf „Besichtigung stattgefunden“. deal_id aus search_deals; stage_id muss zur Pipeline des Deals gehören – die Phasen mit IDs nennt pipeline_status, bei einer falschen ID auch die Fehlermeldung. Abschluss- und Absage-Phasen setzt ein Mensch in Propstack: das Tool lehnt sie ab, ebenso Deals, die schon abgeschlossen oder abgesagt sind. Geändert wird nur die Phase; die vorherige steht im Ergebnis (stage_before), undo nennt den Aufruf zum Zurücksetzen. Es gibt keine Lösch-Funktion.",
 		setDealStageInput,
 		true,
 		setDealStage,
+	);
+	register(
+		"create_search_profile",
+		"Suchprofil (Gesuch) zu einem Kontakt anlegen – damit gleicht Propstack Objekte mit dem Bedarf des Kunden ab. Nur Hallen/Logistik. Pflicht: Miete oder Kauf, Fläche ab, Ort mit Umkreis. Fehlt etwas davon in der Anfrage: den Nutzer fragen, nicht schätzen. Hat der Kontakt schon ein gleiches aktives Profil, wird nichts angelegt; andere vorhandene Profile stehen im Ergebnis (existing_profiles). Das Profil ist sofort aktiv; Propstack verschickt dadurch nichts. Übernimmt Propstack ein Pflichtkriterium nicht, wird das Profil inaktiv gestellt. Aus dem Ergebnis dem Nutzer melden: place_found (ist es der richtige Ort?), warning, not_applied und hints. Ändern und Löschen gehen nur in Propstack.",
+		createSearchProfileInput,
+		false,
+		createSearchProfile,
 	);
 	register(
 		"add_images",

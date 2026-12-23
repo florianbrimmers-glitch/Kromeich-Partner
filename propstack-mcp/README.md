@@ -551,6 +551,21 @@ Anlass: Florian wollte einen Deal auf „Besichtigung durchgeführt“ setzen �
 - **Probe ausgeführt (live geprüft 04.12.2026, 18:30 Uhr):** Deal 107762250 von „Exposé versendet Vermietung“ (279518) auf „Mietangebot“ (279522), Gegenlesen bestätigt. Vergleich aller 29 Felder mit dem Stand vorher: geändert nur `deal_stage_id`, `deal_stage_chance` (0.2 → 0.6) und `updated_at` – Notiz, Betreuer, Startdatum, Custom-Felder unverändert. Am Kontakt keine neue Aktivität nach der Änderung (keine Automatik-Mail sichtbar). Der Filter `client_property_id` der Aktivitäten-Liste wirkt nicht (liefert fremde Aktivitäten). Florian hat den Deal in der Oberfläche unter „Mietangebot“ bestätigt (05.12.2026).
 - **Freigegeben (ab v0.21.1, Florian 05.12.2026):** `DEAL_STAGE_TEST_ONLY = false` – das Tool arbeitet an allen Deals; die Probe-Ausnahme `PROBE_DEALS` ist entfernt. Der Probebetrieb bleibt im Code (Tests mit `testOnly: true`) und lässt sich bei Problemen mit einer Zeile wieder einschalten.
 
+### Deal anlegen: `create_deal` (ab v0.23.0, Florian 23.12.2026)
+
+`POST /v1/client_properties` (Doku „Deals“, gelesen 23.12.2026: Pflicht `client_id`, `property_id`, `deal_stage_id`). Antwort, Dubletten, Deals nur am Projekt und Folgen sind nicht beschrieben – daher Gegenlesen, Suche nach dem neuen Deal, falls keine ID kommt, und Probebetrieb.
+
+- **Regeln aus dem Bestand (nur gelesen, 23.12.2026; 2.115 Deals, dazu 368 abgesagte):**
+  - Miete nur in „300 …“, Kauf nur in „200 …“ und „Kaltenkirchen“ – ohne Ausnahme so gepflegt. Am Projekt zählt nur `for_rent: true`; „nein“ ist nicht verlässlich (Unna 623542, Oberhausen 359641).
+  - Pipelines mit Ortsnamen gehören zu einem Mandat: 1.631 von 1.632 Deals liegen am Ort der Pipeline. Das Tool nimmt sie nur für Objekte des Mandats (Ort und Objekt/Projekt der vorhandenen Deals) und schickt umgekehrt das Mandat nicht in „300 Mieter“. Der eine Ausreißer: ein Deal zum Lingener Objekt 6233232 liegt in „200 Leverkusen“ – Bestandspflege.
+  - Gleicher Kontakt + gleiches Objekt ist fast immer ein Versehen (7 von 1.349) → nichts angelegt. Abgesagte Deals liefert die Liste nur mit `category=lost`; auch sie zählen, wieder aufnehmen nur in Propstack.
+- **Notiz:** steht wörtlich im Eigentümer-Report (Beschluss 27.11.2026). Deshalb schreibt der Connector keinen Herkunftsvermerk hinein; wer angelegt hat, zeigen Betreuer und Write-Log.
+- **Abgewiesen:** Abschluss- und Absage-Phasen, „100 Eigentümer“, archivierte Datensätze, der Eigentümer als Interessent. Hinweis statt Abbruch: Objekt nicht in Vermarktung, andere Deals zum selben Projekt, widerrufene Einwilligung.
+- **Probebetrieb (`CREATE_DEAL_TEST_ONLY`):** nur Testkontakt mit Testobjekt (`MCP-TEST`) bzw. Projekt mit `MCP-TEST` im Namen. Nur für Menschen, nicht im Service-Zugang. Kosten: 8 bis 11 Anfragen, mit Nachsetzen höchstens 17.
+- **Tests:** 13 Fälle in `test/deal-create.test.ts`; Gegenprobe mit 34 eingebauten Fehlern – alle gefunden.
+- **Offen – Beleg steht aus:** erster Schreibtest am Testkontakt 38363861 mit Testobjekt 6375202 (und einmal nur am Testprojekt).
+- Neues Tool: einmal „Immer erlauben“. Die vorhandenen Tools sind unverändert.
+
 ### Dokumente intern anhängen: `document_upload_url` (ab v0.21.0, Auftrag Florian 04.12.2026)
 
 Anlass: Das Mietangebot von Logicor an COSCO (PDF) sollte an Rheine (Projekt 603018). Der Connector konnte nur Bilder; der Bilder-Weg kam nicht in Frage – Bilder landen im Exposé und auf Portalen.
@@ -561,10 +576,30 @@ Anlass: Das Mietangebot von Logicor an COSCO (PDF) sollte an Rheine (Projekt 603
 - **Grenzen:** nur PDF (an den ersten Bytes erkannt), max. 10 MB, `title` Pflicht und kein Dateiname. Die Adresse wird erst verbraucht, wenn die Datei geprüft ist – ein falsches Format lässt einen neuen Versuch zu. Write-Log (`entity: document`, `tool: document_upload`) fail-closed, Audit wie beim Bild-Upload. Nur für Menschen, nicht im Service-Zugang.
 - **Voraussetzung:** Der V1-Schlüssel braucht das Recht „Dokumente“ (lesen, anlegen, bearbeiten – ohne Löschen). Der Lese-Schlüssel dieser Umgebung bekam am 04.12.2026 auf `GET /v1/documents` „API-Key besitzt nicht genügend Rechte“ (401); fehlt das Recht auch dem Connector, meldet der Upload genau das, nichts wird hochgeladen.
 - **Probe live (05.12.2026, 10:14 Uhr):** Test-PDF (669 Byte) an Testobjekt 6375202 → Dokument 13718703 „MCP-TEST Probe Dokument-Upload“. Propstack nennt die ID in der Antwort und übernimmt alle vier Schalter schon beim Anlegen (kein Nachsetzen nötig); Gegenlesen über `GET /v1/documents/:id` bestätigt. Der Schlüssel des Connectors hat das Recht „Dokumente“ – anders als der Lese-Schlüssel dieser Umgebung.
-- **Offen – Beleg steht aus:** Florians Blick in die Oberfläche – was `is_private` dort bedeutet (für das Team sichtbar? nicht in Exposé und Landing Page?). Erst danach das Mietangebot an Rheine. Ob Propstack Dokumente an Portale gibt, sagt die Doku nicht.
+- **In der Oberfläche gesehen (Florian, 05.12.2026):** Das Test-PDF steht am Objekt unter Medien → Dokumente, außerhalb der Ordner („Unterlagen Upload Vermietung“, „Objektunterlagen“, „Sensible Daten“). Danach das erste echte Dokument: Mietangebot Logicor an COSCO (1,8 MB) an Projekt 603018 → Dokument 13719008, Schalter bestätigt. Offen: ob Kollegen private Dokumente sehen und ob Propstack Dokumente an Portale gibt.
+
 - **Tests:** 16 Fälle in `test/document-upload.test.ts`; Gegenprobe mit 18 eingebauten Fehlern (Schalter, Nachsetzen, PDF-, Größen- und Anzahlprüfung, Einmal-Adresse, Ablauf, Rechte-Meldung, Ziel, Titel) – alle gefunden.
 - Neues Tool: einmal „Immer erlauben“ in den Organisationseinstellungen. Die vorhandenen Tools sind unverändert.
 - Neues Tool: einmal „Immer erlauben“ in den Organisationseinstellungen. Die vorhandenen Tools sind unverändert.
+
+### Suchprofil anlegen: `create_search_profile` (ab v0.22.0, Auftrag Florian 22.12.2026)
+
+Suchprofile (Gesuche) nutzt das Team für den Abgleich mit Objekten in Propstack; ein automatischer Versand an Suchprofile ist nicht eingeschaltet (Florian, 22.12.2026). Deshalb entsteht das Profil aktiv – ein inaktives nimmt der Abgleich nicht mit.
+
+- **Was es tut:** `POST /v1/saved_queries` (Wrapper `saved_query`), Gegenlesen über `GET /v1/saved_queries/:id` (nicht dokumentiert, liefert live das ganze Profil), Fehlendes einzeln per `PUT` nachsetzen. Fehlt danach ein Pflichtkriterium, wird das Profil inaktiv gestellt und laut gemeldet: Ohne Fläche oder Ort passt jede Halle. Ändern und Löschen gehen nur in Propstack.
+- **Pflicht:** Kontakt, Miete/Kauf, Fläche ab, Ort mit Umkreis. Objektart ist fest Halle/Logistik (`INDUSTRY` mit den 13 Hallenarten, wie in 56 von Hand angelegten Profilen). Weitere Wünsche stehen in der Notiz und werden nicht abgeglichen.
+- **Dublette:** aktives Profil desselben Kontakts mit gleicher Vermarktung und Fläche, Mittelpunkt und Umkreis höchstens 10 km auseinander → nichts angelegt. Andere vorhandene Profile nennt das Ergebnis.
+- **Bestand (nur gelesen, 22.12.2026; 269 Profile, 1.128 Einheiten in Vermarktung/Reserviert):**
+  - Fläche steht in 97 Profilen, davon 84-mal im eigenen Feld „Lagerfläche“ (nur ein Wert; ob „ab“ oder „genau“, ist offen) und 12-mal als Bereich in `total_floor_space(_to)`. Das Tool nimmt den Bereich, an den Einheiten sind beide Felder zu rund 94 % gefüllt.
+  - **Obergrenze nur auf Wunsch:** Von 157 Miethallen über 12.000 m² sind 66 ab höchstens 10.000 m² teilbar. Beispiel Rheine 2778066: 19.099 m², teilbar ab 8.800 m² – mit „8.000–12.000 m²“ wäre die Halle für COSCO (Gesuch 10.000 m²) herausgefallen.
+  - **Umkreis statt Bundesland:** Das Bundesland ist nur an 392 der 1.128 Einheiten gepflegt (NRW: 288 von 564). „NRW“ als Dortmund mit 110 km trifft 458 der 478 NRW-Einheiten mit Koordinaten und 28 andere. Einheiten ohne Koordinaten (235) findet kein Umkreis.
+  - **„Aktiv?“ = Aktiv** setzt das Tool mit, wie das Team bei Mietgesuchen. 107 vermarktete Einheiten haben das Feld leer und passen dann nicht.
+- **Ort:** Nominatim (OpenStreetMap), dorthin geht nur der Ortsname. Nie raten: „Frankfurt“ oder „Neustadt“ werden mit den Möglichkeiten abgewiesen; bei „Hagen“ gewinnt der klar wichtigste Ort, die anderen nennt das Ergebnis.
+- **Keine Trefferliste über die Schnittstelle:** `GET /v1/saved_queries?property=…` liefert für 150 geprüfte Einheiten 0, weitere 20 Varianten wirken nicht. Welche Objekte passen, zeigt nur die Oberfläche.
+- **Probebetrieb (`SEARCH_PROFILE_TEST_ONLY`):** nur Testkontakte (Merkmal `MCP-TEST`), bis Florian die erste Probe gesehen hat. Nur für Menschen, nicht im Service-Zugang. Kosten: 7 Anfragen, mit Nachsetzen höchstens 22.
+- **Tests:** 19 Fälle in `test/search-profile-tools.test.ts`; Gegenprobe mit 31 eingebauten Fehlern – alle gefunden.
+- **Probe live (23.12.2026, 14:47 Uhr):** Testkontakt 38363861, Miete ab 8.000 m², Rheine 25 km → Profil 14344344. Propstack nimmt alle Felder schon beim Anlegen an, auch `total_floor_space` und „Aktiv?“ über `partial_custom_fields`; nachzusetzen war nichts. `rs_types` ergänzt Propstack aus den Hallenarten um `SPECIAL_PURPOSE`. Nach den Daten passen genau 7 Einheiten (2778066, 3948558, 6172566, 6172572, 6172574, 6172576, 5766489), ohne „Aktiv?“ wären es 15. Offen: ob die Oberfläche dieselben 7 zeigt.
+- Neues Tool: einmal „Immer erlauben“. Die vorhandenen Tools sind unverändert.
 
 ### Ausnahme: Oguzhan schreibt unter Lenas Propstack-Nutzer (ab v0.13.0, Entscheidung Florian 20.11.2026)
 
