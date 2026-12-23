@@ -196,7 +196,12 @@ export class PropstackClient {
 		return raw && typeof raw === "object" && !Array.isArray(raw) && "data" in raw ? (raw as { data: unknown }).data : raw;
 	}
 
-	/** PUT /v1/client_properties/:id (Wrapper client_property, Doku „Deals“) – nur für set_deal_stage. */
+	/** POST /v1/client_properties (Wrapper client_property) – Pflicht laut Doku client_id, property_id, deal_stage_id. */
+	async createDeal(fields: Record<string, unknown>): Promise<unknown> {
+		return this.send("POST", "/client_properties", { client_property: fields });
+	}
+
+	/** PUT /v1/client_properties/:id (Wrapper client_property, Doku „Deals“) – für set_deal_stage und zum Nachsetzen in create_deal. */
 	async updateDeal(id: number, fields: Record<string, unknown>): Promise<unknown> {
 		return this.send("PUT", `/client_properties/${id}`, { client_property: fields });
 	}

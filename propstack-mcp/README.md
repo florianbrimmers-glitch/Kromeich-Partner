@@ -549,6 +549,21 @@ Anlass: Florian wollte einen Deal auf „Besichtigung durchgeführt“ setzen �
 - **Probe ausgeführt (live geprüft 04.12.2026, 18:30 Uhr):** Deal 107762250 von „Exposé versendet Vermietung“ (279518) auf „Mietangebot“ (279522), Gegenlesen bestätigt. Vergleich aller 29 Felder mit dem Stand vorher: geändert nur `deal_stage_id`, `deal_stage_chance` (0.2 → 0.6) und `updated_at` – Notiz, Betreuer, Startdatum, Custom-Felder unverändert. Am Kontakt keine neue Aktivität nach der Änderung (keine Automatik-Mail sichtbar). Der Filter `client_property_id` der Aktivitäten-Liste wirkt nicht (liefert fremde Aktivitäten). Florian hat den Deal in der Oberfläche unter „Mietangebot“ bestätigt (05.12.2026).
 - **Freigegeben (ab v0.21.1, Florian 05.12.2026):** `DEAL_STAGE_TEST_ONLY = false` – das Tool arbeitet an allen Deals; die Probe-Ausnahme `PROBE_DEALS` ist entfernt. Der Probebetrieb bleibt im Code (Tests mit `testOnly: true`) und lässt sich bei Problemen mit einer Zeile wieder einschalten.
 
+### Deal anlegen: `create_deal` (ab v0.23.0, Florian 23.12.2026)
+
+`POST /v1/client_properties` (Doku „Deals“, gelesen 23.12.2026: Pflicht `client_id`, `property_id`, `deal_stage_id`). Antwort, Dubletten, Deals nur am Projekt und Folgen sind nicht beschrieben – daher Gegenlesen, Suche nach dem neuen Deal, falls keine ID kommt, und Probebetrieb.
+
+- **Regeln aus dem Bestand (nur gelesen, 23.12.2026; 2.115 Deals, dazu 368 abgesagte):**
+  - Miete nur in „300 …“, Kauf nur in „200 …“ und „Kaltenkirchen“ – ohne Ausnahme so gepflegt. Am Projekt zählt nur `for_rent: true`; „nein“ ist nicht verlässlich (Unna 623542, Oberhausen 359641).
+  - Pipelines mit Ortsnamen gehören zu einem Mandat: 1.631 von 1.632 Deals liegen am Ort der Pipeline. Das Tool nimmt sie nur für Objekte des Mandats (Ort und Objekt/Projekt der vorhandenen Deals) und schickt umgekehrt das Mandat nicht in „300 Mieter“. Der eine Ausreißer: ein Deal zum Lingener Objekt 6233232 liegt in „200 Leverkusen“ – Bestandspflege.
+  - Gleicher Kontakt + gleiches Objekt ist fast immer ein Versehen (7 von 1.349) → nichts angelegt. Abgesagte Deals liefert die Liste nur mit `category=lost`; auch sie zählen, wieder aufnehmen nur in Propstack.
+- **Notiz:** steht wörtlich im Eigentümer-Report (Beschluss 27.11.2026). Deshalb schreibt der Connector keinen Herkunftsvermerk hinein; wer angelegt hat, zeigen Betreuer und Write-Log.
+- **Abgewiesen:** Abschluss- und Absage-Phasen, „100 Eigentümer“, archivierte Datensätze, der Eigentümer als Interessent. Hinweis statt Abbruch: Objekt nicht in Vermarktung, andere Deals zum selben Projekt, widerrufene Einwilligung.
+- **Probebetrieb (`CREATE_DEAL_TEST_ONLY`):** nur Testkontakt mit Testobjekt (`MCP-TEST`) bzw. Projekt mit `MCP-TEST` im Namen. Nur für Menschen, nicht im Service-Zugang. Kosten: 8 bis 11 Anfragen, mit Nachsetzen höchstens 17.
+- **Tests:** 13 Fälle in `test/deal-create.test.ts`; Gegenprobe mit 34 eingebauten Fehlern – alle gefunden.
+- **Offen – Beleg steht aus:** erster Schreibtest am Testkontakt 38363861 mit Testobjekt 6375202 (und einmal nur am Testprojekt).
+- Neues Tool: einmal „Immer erlauben“. Die vorhandenen Tools sind unverändert.
+
 ### Dokumente intern anhängen: `document_upload_url` (ab v0.21.0, Auftrag Florian 04.12.2026)
 
 Anlass: Das Mietangebot von Logicor an COSCO (PDF) sollte an Rheine (Projekt 603018). Der Connector konnte nur Bilder; der Bilder-Weg kam nicht in Frage – Bilder landen im Exposé und auf Portalen.
@@ -581,7 +596,7 @@ Suchprofile (Gesuche) nutzt das Team für den Abgleich mit Objekten in Propstack
 - **Keine Trefferliste über die Schnittstelle:** `GET /v1/saved_queries?property=…` liefert für 150 geprüfte Einheiten 0, weitere 20 Varianten wirken nicht. Welche Objekte passen, zeigt nur die Oberfläche.
 - **Probebetrieb (`SEARCH_PROFILE_TEST_ONLY`):** nur Testkontakte (Merkmal `MCP-TEST`), bis Florian die erste Probe gesehen hat. Nur für Menschen, nicht im Service-Zugang. Kosten: 7 Anfragen, mit Nachsetzen höchstens 22.
 - **Tests:** 19 Fälle in `test/search-profile-tools.test.ts`; Gegenprobe mit 31 eingebauten Fehlern – alle gefunden.
-- **Offen – Beleg steht aus:** ob Propstack alle Felder über die Schnittstelle annimmt und welche Objekte der Abgleich dann zeigt (erste Probe am Testkontakt 38363861).
+- **Probe live (23.12.2026, 14:47 Uhr):** Testkontakt 38363861, Miete ab 8.000 m², Rheine 25 km → Profil 14344344. Propstack nimmt alle Felder schon beim Anlegen an, auch `total_floor_space` und „Aktiv?“ über `partial_custom_fields`; nachzusetzen war nichts. `rs_types` ergänzt Propstack aus den Hallenarten um `SPECIAL_PURPOSE`. Nach den Daten passen genau 7 Einheiten (2778066, 3948558, 6172566, 6172572, 6172574, 6172576, 5766489), ohne „Aktiv?“ wären es 15. Offen: ob die Oberfläche dieselben 7 zeigt.
 - Neues Tool: einmal „Immer erlauben“. Die vorhandenen Tools sind unverändert.
 
 ### Ausnahme: Oguzhan schreibt unter Lenas Propstack-Nutzer (ab v0.13.0, Entscheidung Florian 20.11.2026)

@@ -7,6 +7,7 @@ export const TOOL_DEFINITIONS: Record<string, string> = {
 	apply_plan: "245acf9b6597f276",
 	create_company: "7b8d436644b5590f",
 	create_contact: "6c7527bfddacd71e",
+	create_deal: "bd4a697dfdfaf8b4",
 	create_object: "583382da1d69412d",
 	create_project: "e8c30b13d15e8541",
 	create_search_profile: "0b892217df4559fb",
