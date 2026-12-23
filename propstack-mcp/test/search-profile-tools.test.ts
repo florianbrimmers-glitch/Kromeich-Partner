@@ -209,15 +209,15 @@ describe("create_search_profile – Suchprofil anlegen (Auftrag 22.12.2026)", ()
 		expect(wrong.calls).toEqual([]);
 	});
 
-	it("Probebetrieb ist eingeschaltet: ohne Merkmal MCP-TEST am Kontakt wird nichts gespeichert", async () => {
-		expect(SEARCH_PROFILE_TEST_ONLY).toBe(true);
+	it("freigegeben (23.12.2026): echte Kontakte ohne Merkmal-Abfrage; der Probebetrieb bleibt als Schalter", async () => {
+		expect(SEARCH_PROFILE_TEST_ONLY).toBe(false);
 		const real = { ...CONTACT, groups: [{ id: 409478, name: "Mietinteressent" }], id: 37297673, name: "Echter Kunde" };
-		const locked = run({ contact_id: 37297673 }, { contact: real });
+		const locked = run({ contact_id: 37297673 }, { contact: real }, { testOnly: true });
 		await expect(locked.result).rejects.toThrow(/^Probebetrieb: .*nur an Testkontakten \(Merkmal MCP-TEST\)\. Kontakt 37297673 hat es nicht\./);
 		expect(locked.of("createSavedQuery")).toEqual([]);
 		expect(locked.rows).toEqual([]);
 		expect(locked.urls).toEqual([]);
-		const released = run({ contact_id: 37297673 }, { contact: real }, { testOnly: false });
+		const released = run({ contact_id: 37297673 }, { contact: real });
 		expect((await released.result).result).toMatchObject({ active: true, contact: { id: 37297673 } });
 		expect(released.of("listGroups")).toEqual([]);
 	});

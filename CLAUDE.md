@@ -69,8 +69,11 @@ Alles hier ist an Live-Antworten geprüft (zuletzt 20.11.2026). Bei Zweifeln neu
 - Jedes Speichern einer Einheit über den Connector zieht „Gebäudefläche gesamt“ auf Halle + Mezzanine nach, auch
   bei einer reinen Statusänderung. Bei zwei Altsätzen leerte Propstack dabei `total_floor_space` und nahm den Wert
   nicht wieder an (20.11.2026). Vor Sammeländerungen an Altbestand den Stand sichern.
-- `GET /v1/client_properties` (Deals): kein Feld `category`; verlorene Deals liefert die Liste nicht.
+- `GET /v1/client_properties` (Deals): kein Feld `category`; verlorene Deals liefert die Liste nur mit
+  `category=lost` (23.12.2026).
   `deal_stage_chance` = 1.0 heißt Abschluss-Phase. Bei Projekt-Deals ist `property_id` leer, dann steht `project_id`.
+  Beim Anlegen (`POST`) `start_date` mitschicken, sonst fehlt das „Datum des Deals“ – das füllt nur die
+  Oberfläche von selbst (live 23.12.2026).
 - `GET /v1/saved_queries` (Suchprofile, 26.11.2026): Gebiet in `lat`/`lng`/`radius` (Meter), `polygon` (Ecken als
   [lng, lat]), `cities` oder `regions`. Das Custom-Feld `lagerflache` dort ist eine Untergrenze, kein Wunsch –
   der steht im Text. Die Objektart einer Einheit taugt nicht als Filter: Der Altbestand steht als „APARTMENT“.

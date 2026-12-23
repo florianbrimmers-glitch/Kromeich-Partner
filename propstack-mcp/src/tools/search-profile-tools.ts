@@ -18,10 +18,11 @@ import { asObjectOrThrow, createdId, groupIdsOf, notApplied, originNote, rawValu
 // - Ort: Umkreis statt Bundesland. Ein Bundesland ist nur an 392 Einheiten gepflegt; „NRW“ als Dortmund mit 110 km trifft
 //   458 von 478 NRW-Einheiten mit Koordinaten, das Feld Bundesland nur 288 von 564. Ohne Koordinaten (235) trifft nichts.
 // - „Aktiv?“ (eigenes Feld der Objekte) hält nicht mehr vermarktete Objekte heraus, so macht es das Team bei Mietgesuchen.
-// - Die Trefferliste liefert die Schnittstelle nicht; sie steht nur in der Oberfläche.
+// - Die Trefferliste liefert die Schnittstelle nicht; sie steht nur in der Oberfläche. Dort am 23.12.2026 gegengeprüft: Das
+//   Probe-Profil zeigt genau die 7 Einheiten, die nach diesen Feldern passen.
 
-/** Probebetrieb: true = nur Testkontakte (Merkmal MCP-TEST), bis Florian die erste Probe gesehen hat. */
-export const SEARCH_PROFILE_TEST_ONLY = true;
+/** true = nur Testkontakte (Merkmal MCP-TEST). Freigegeben 23.12.2026, siehe README. */
+export const SEARCH_PROFILE_TEST_ONLY = false;
 
 type Raw = Record<string, unknown>;
 
