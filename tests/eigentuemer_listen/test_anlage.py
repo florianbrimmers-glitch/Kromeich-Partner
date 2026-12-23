@@ -109,6 +109,16 @@ def test_projekt_dann_einheiten_und_zuruecklesen():
     assert rufe[1][1]["project_id"] == 7 and [p["id"] for p in protokoll] == [7, 101, 102]
 
 
+def test_fehlende_lage_steht_im_protokoll():
+    """Antworten vom 23.12.2026: Dresden (Adresse unbekannt, `fehlgeschlagen` leer) und Hanau (Länge blieb auf 9 stehen)."""
+    dresden = {"fehlgeschlagen": [], "coordinates": {"source": "keine", "verified": False, "note": "Adresse nicht gefunden (OpenStreetMap) – Koordinaten bitte nachtragen."}}
+    hanau = {"fehlgeschlagen": [{"grund": "nicht übernommen", "schritt": "Koordinaten"}],
+             "coordinates": {"lat": 50.098291, "lng": 9, "verified": False, "precision": "Hausnummer", "source": "OpenStreetMap"}}
+    assert [x["schritt"] for x in an._luecken(dresden)] == ["Koordinaten"] and "nicht gefunden" in an._luecken(dresden)[0]["grund"]
+    assert an._luecken(hanau) == hanau["fehlgeschlagen"]
+    assert an._luecken({"fehlgeschlagen": [], "coordinates": {"lat": 52.4, "lng": 8.05, "verified": True}}) == []
+
+
 def test_dublette_bricht_ab_und_protokoll_bleibt():
     schlecht = {"create_project": {"created": True, "id": 7}, "create_object": {"created": False, "duplicate": [{"id": 5}]}}
     _, protokoll, fehler = _schreibe(schlecht, PARK)

@@ -54,6 +54,13 @@ Code, wirkt mit dem Deploy) und das Repository-Secret `SERVICE_TOKEN_SECRET` (da
   Wittingen, Bremen Nord. Größter in NRW: Mülheim an der Ruhr, 10 Einheiten, 111.218 m², ab 2028.
 - **22.12.2026, live geprüft:** Probe Ritterhude (GARBE, 12.238 m²) als Einheit 6983240 angelegt, alle Werte
   zurückgelesen, nichts fehlgeschlagen; der nächste Abgleich erkennt sie als „in Arbeit“ und legt sie nicht noch einmal an.
+- **23.12.2026, live geprüft:** auf Ansage 14 Standorte mit 42 Einheiten (339.553 m² Halle) von Hand über den Connector
+  angelegt, einzeln nacheinander; alle Werte zurückgelesen, keine Abweichung. Nummern und Weg zurück:
+  `scripts/eigentuemer_listen_angelegt_2026-12-23.json`. Nicht darunter: Sirius Bochum (keine Anschrift auf der Seite).
+- **23.12.2026, live geprüft – Koordinaten sind die Schwachstelle:** Bei allen 8 Einzelobjekten setzte Propstack sie selbst.
+  Von 6 Projekten blieb bei zweien (Schleiz, Hanau) ein gerundeter Zwischenwert stehen, bei Hanau 3 km daneben, bei zweien
+  (Dresden, Drei Gleichen) kannte OpenStreetMap die Adresse nicht. Die Einheiten erben die Lage vom Projekt: erst das
+  Projekt berichtigen, dann die Einheiten anlegen. Der Ablauf meldet beides als Fehler (roter Lauf), berichtigt aber nichts.
 - **22.12.2026, live geprüft (lokal gestarteter Connector, nur Lese-Werkzeuge):** Token, Sitzung und Antwortformat
   des Python-Clients; `update_object` und ein falsches Secret werden abgewiesen.
 - **22.12.2026, nur gelesen – die P3-Mail ist keine vollständige Liste:** Sie nennt die Neuerungen des Monats und darunter

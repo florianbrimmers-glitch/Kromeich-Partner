@@ -255,20 +255,29 @@ def _id(ergebnis: dict, was: str) -> int:
     raise ConnectorFehler(f"{was} nicht angelegt: {json.dumps(ergebnis, ensure_ascii=False)[:400]}")
 
 
+def _luecken(ergebnis: dict) -> list:
+    """Was nicht gespeichert wurde. Kennt OpenStreetMap die Adresse nicht, steht das nur unter `coordinates`, nicht unter
+    `fehlgeschlagen` (23.12.2026: Dresden, Drei Gleichen) – ohne Lage findet aber kein Umkreis-Gesuch die Fläche."""
+    luecken, lage = list(ergebnis.get("fehlgeschlagen") or []), ergebnis.get("coordinates")
+    if lage and not lage.get("verified") and not any(isinstance(x, dict) and x.get("schritt") == "Koordinaten" for x in luecken):
+        luecken.append({"schritt": "Koordinaten", "grund": lage.get("note") or "nicht gesetzt"})
+    return luecken
+
+
 def lege_an(connector: Connector, v: Vorhaben, protokoll: list[dict]) -> None:
     """Schreibt nacheinander. Jeder angelegte Datensatz steht sofort im Protokoll, auch wenn der nächste scheitert."""
     projekt_id = None
     if v.projekt:
         ergebnis = connector.rufe("create_project", **v.projekt)
         projekt_id = _id(ergebnis, "Projekt")
-        protokoll.append({"quelle": v.quelle, "objekt": v.objekt, "art": "Projekt", "id": projekt_id, "fehlgeschlagen": ergebnis.get("fehlgeschlagen") or []})
+        protokoll.append({"quelle": v.quelle, "objekt": v.objekt, "art": "Projekt", "id": projekt_id, "fehlgeschlagen": _luecken(ergebnis)})
     for angaben in v.einheiten:
         if projekt_id:
             angaben = {**angaben, "project_id": projekt_id}
         ergebnis = connector.rufe("create_object", **angaben)
         einheit_id = _id(ergebnis, "Einheit")
         protokoll.append({"quelle": v.quelle, "objekt": v.objekt, "art": "Einheit", "id": einheit_id, "projekt_id": projekt_id,
-                          "halle": angaben["industrial_area"], "fehlgeschlagen": ergebnis.get("fehlgeschlagen") or []})
+                          "halle": angaben["industrial_area"], "fehlgeschlagen": _luecken(ergebnis)})
         gelesen = connector.rufe("get_object", id=einheit_id)
         if abs((gelesen.get("industrial_area") or 0) - angaben["industrial_area"]) > 1 or gelesen.get("status") != "Vorbereitung":
             raise ConnectorFehler(f"{v.objekt}: Einheit {einheit_id} steht nach dem Anlegen anders in Propstack "
