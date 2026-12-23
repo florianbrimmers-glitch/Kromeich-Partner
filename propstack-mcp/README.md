@@ -488,12 +488,14 @@ SELECT ts, user_email, tool, params, result_count, ok FROM audit_log ORDER BY ts
 
 **Protokoll:** Audit- und Write-Log haben die Spalten `service` und `service_ref` (Slack-ts; Migration `0005_service_zugang.sql`). Bei Menschen bleiben sie leer.
 
+**Zweites Subjekt `eigentuemer-listen` (22.12.2026, Auftrag Florian „bring GARBE, P3, Sirius und CTP automatisch rein“):** Der Workflow „Eigentümer-Listen“ ruft `/mcp` direkt auf, ohne Claude dazwischen. Es gelten dieselben Prüfungen, Werkzeuge und Regeln wie oben; `ts` ist die Startzeit des Laufs (`<unix>.000000`), im Anlagevermerk steht „automatisch (eigentuemer-listen)“ statt „über Claude“. Lokal geprüft mit `wrangler dev` und dem Python-Client (nur Lese-Werkzeuge): Sitzung, `whoami`, `get_object`; `update_object` und ein falsches Secret werden abgewiesen. **Nicht belegt:** ein Schreiblauf dieses Subjekts auf dem ausgelieferten Connector.
+
 **Secret:** `SERVICE_TOKEN_SECRET`, mindestens 32 Zeichen, zufällig (Passwort-Manager). Derselbe Wert an zwei Stellen: als Worker-Secret in Cloudflare (Workers → propstack-mcp → Einstellungen → Variablen und Secrets, Typ „Secret“; oder `wrangler secret put SERVICE_TOKEN_SECRET`) und als Repository-Secret für den Workflow. Nie in Code, Repo oder Chat.
 
 **Sperren:** Secret in Cloudflare löschen oder tauschen – das wirkt beim **nächsten Aufruf**, weil die Signatur bei jedem Aufruf geprüft wird; ein altes Token gilt danach nicht mehr. Ohnehin läuft jedes Token nach spätestens 30 Minuten ab. Wird der Propstack-Nutzer aus `broker_id` deaktiviert, ist der Weg für ihn nach spätestens 5 Minuten zu (Zwischenspeicher).
 
 **Restrisiken (bewusst so gebaut):**
-- Wer das Secret hat, kann für jeden aktiven Propstack-Nutzer schreiben – `broker_id` bestimmt der Workflow. Das Secret gehört deshalb nur in diesen einen Workflow.
+- Wer das Secret hat, kann für jeden aktiven Propstack-Nutzer schreiben – `broker_id` bestimmt der Workflow. Das Secret gehört deshalb nur in die beiden Workflows „Objekte Handler“ und „Eigentümer-Listen“.
 - `set_project_owner` wirkt auch auf bestehende Projekte und Objekte, und der Connector kann Verknüpfungen nicht lösen. Eine falsche Verknüpfung muss ein Mensch in Propstack entfernen.
 - Slack-Nachrichten und Exposés sind fremde Eingaben. Was Claude daraus macht, sichern Vorbereitung, Prüfaufgabe und die Werkzeugliste ab – nicht der Inhalt.
 
