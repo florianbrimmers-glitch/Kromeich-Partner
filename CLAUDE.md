@@ -14,6 +14,8 @@ alles, was dort automatisch liest und schreibt. Arbeitssprache in Code-Kommentar
 | `events_handler/` | Slack `#events` → Asana-Abschnitt „Events“ | scharf |
 | `personalkarussell_handler/` | Slack-Meldungen über Arbeitgeberwechsel → Propstack | Testbetrieb – vor dem Scharfschalten README lesen |
 | `weekly_report/` | Wochenreport und Dashboard-Daten | läuft als Claude-Routine über die Connectoren |
+| `angebots_radar/` | Vorauswahl je Gesuch: passende, noch nicht angebotene Flächen (nur lesend, ohne KI) | von Hand; Betrieb offen – README |
+| `eigentuemer_listen/` | Flächenlisten von GARBE, P3, CTP, Sirius (Webseiten) ↔ Propstack; legt nur ganz neue Standorte an (ohne KI) | liest nur, bis `LISTEN_ANLEGEN=true` – README |
 | `propstack-mcp/` | Propstack-Connector (Cloudflare Worker, TypeScript) – darüber arbeitet das Team aus Claude | live, Deploy bei Push auf `main` |
 | `scripts/` | Einmal- und Prüfskripte; lesen standardmäßig nur, schreiben nur mit `--apply` | von Hand |
 
@@ -39,6 +41,10 @@ Pakets lesen**, dann den Code. Die Pakete teilen bewusst keinen Code (gespiegelt
   und Status 163676). Das Update gilt vor der Website.
 - **Kein grüner Lauf mit Fehlern.** Was schiefgeht, gehört in den Report und macht den Lauf rot
   (`src/problems.py`, `report.fehler`). Ein neuer `except`, der nur loggt, ist ein Rückschritt.
+- **Mess-Läufe kosten das Budget der Produktion.** Alle Workflows mit KI teilen sich ein Ausgabenlimit der
+  Anthropic-Organisation. Am 21.11.2026 hat ein Lese-Lauf des Newsletter-Handlers über 72 alte Digests (rund 700
+  KI-Aufrufe) das Limit ausgeschöpft; alle sechs Workflows mit KI liefen danach rot. Vor jedem Lauf über alte
+  Daten: Restbudget in der Console prüfen und ausdrücklich freigeben lassen.
 - **Eine Vollzugsmeldung ist kein Auftrag.** Berichte aus Claude-Sitzungen in Slack tragen „Gesendet mit
   Claude“; die Handler überspringen sie (`objekte_handler/vollzug.py`).
 - **Tool-Definitionen des Connectors nur mit Grund ändern:** Die Freigabe in Claude hängt am Wortlaut
@@ -63,9 +69,18 @@ Alles hier ist an Live-Antworten geprüft (zuletzt 20.11.2026). Bei Zweifeln neu
 - Jedes Speichern einer Einheit über den Connector zieht „Gebäudefläche gesamt“ auf Halle + Mezzanine nach, auch
   bei einer reinen Statusänderung. Bei zwei Altsätzen leerte Propstack dabei `total_floor_space` und nahm den Wert
   nicht wieder an (20.11.2026). Vor Sammeländerungen an Altbestand den Stand sichern.
-- `GET /v1/client_properties` (Deals): kein Feld `category`; verlorene Deals liefert die Liste nicht.
-  `deal_stage_chance` = 1.0 heißt Abschluss-Phase. Beim Anlegen (`POST`) `start_date` mitschicken, sonst fehlt das
-  „Datum des Deals“ – das füllt nur die Oberfläche von selbst (live 23.12.2026).
+- `GET /v1/client_properties` (Deals): kein Feld `category`; verlorene Deals liefert die Liste nur mit
+  `category=lost` (23.12.2026).
+  `deal_stage_chance` = 1.0 heißt Abschluss-Phase. Bei Projekt-Deals ist `property_id` leer, dann steht `project_id`.
+  Beim Anlegen (`POST`) `start_date` mitschicken, sonst fehlt das „Datum des Deals“ – das füllt nur die
+  Oberfläche von selbst (live 23.12.2026).
+- `GET /v1/saved_queries` (Suchprofile, 26.11.2026): Gebiet in `lat`/`lng`/`radius` (Meter), `polygon` (Ecken als
+  [lng, lat]), `cities` oder `regions`. Das Custom-Feld `lagerflache` dort ist eine Untergrenze, kein Wunsch –
+  der steht im Text. Die Objektart einer Einheit taugt nicht als Filter: Der Altbestand steht als „APARTMENT“.
+- Einheiten, drei Fallen (27.11.2026, nur gelesen): Rampen stehen in `ramepntore` (Text, „11 Stk.“) –
+  `anzahl_rampentore_2` ist „Ebenerdige Tore“. Der Bezug steht in `free_from`, `bezug` (teils nur „Quartal“/„Datum“)
+  und `bezug_datum`; der Text gilt, das Datum ist oft alt. „Lagerfläche verfügbar“ ist Freitext und kann weit
+  unter „Lagerfläche“ liegen.
 - Die Kontaktsuche `q=` verlangt jedes Wort; `POST /v1/contacts` führt über die E-Mail zusammen.
 - `GET /v1/contacts?email=` findet keine Unterkontakte. Steht die Adresse als Unterkontakt bei einer
   anderen Person, lehnt `POST /v1/contacts` mit 400 ab („… ist bereits als Unterkontakt bei Kontakt X

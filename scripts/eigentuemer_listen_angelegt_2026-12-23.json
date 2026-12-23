@@ -1,0 +1,350 @@
+{
+ "stand": "23.12.2026",
+ "weg": "Propstack-Connector, create_project/create_object, Status 163673 (Vorbereitung), inaktiv; einzeln nacheinander",
+ "zuruecknehmen": "Gelöscht wird nichts: Einheiten über den Connector auf Status 163676 (Abgeschlossen) setzen, Prüfaufgabe schließen.",
+ "zurueckgelesen": "42 von 42 Einheiten: Flächen, Höhe, Bodenlast, Bezug, Status, inaktiv, Projekt und Lage wie geplant; 14 Prüfaufgaben offen",
+ "lage_nachgesetzt": {
+  "641989 Schleiz": "Länge blieb auf 11,79 stehen, vor den Einheiten berichtigt",
+  "641991 Dresden": "Adresse in OpenStreetMap unbekannt; straßengenau gesetzt (Gewerbepark Ottendorf-Okrilla)",
+  "641992 Drei Gleichen": "Adresse unbekannt; auf das Gelände des ehemaligen Zentrallagers in Seebergen gesetzt (aus Straße und Größe geschlossen)",
+  "641995 Hanau": "Länge blieb auf 9,0 stehen, erst nach mehreren Versuchen übernommen; Einheiten mit eigener Angabe angelegt"
+ },
+ "standorte": [
+  {
+   "quelle": "GARBE",
+   "objekt": "Neubau Logistikimmobilie Bramsche",
+   "ort": "49565 Bramsche",
+   "projekt_id": null,
+   "pruefaufgabe": 168263962,
+   "einheiten": [
+    {
+     "id": 7001065,
+     "einheit": null,
+     "halle": 4600.0
+    }
+   ]
+  },
+  {
+   "quelle": "GARBE",
+   "objekt": "Logistikzentrum Bollberg",
+   "ort": "07646 Stadtroda",
+   "projekt_id": null,
+   "pruefaufgabe": 168263977,
+   "einheiten": [
+    {
+     "id": 7001145,
+     "einheit": null,
+     "halle": 10414.0
+    }
+   ]
+  },
+  {
+   "quelle": "GARBE",
+   "objekt": "Neubau Gewerbeimmobilie Garching bei München",
+   "ort": "85748 Garching bei München",
+   "projekt_id": null,
+   "pruefaufgabe": 168263989,
+   "einheiten": [
+    {
+     "id": 7001146,
+     "einheit": null,
+     "halle": 9760.0
+    }
+   ]
+  },
+  {
+   "quelle": "CTP",
+   "objekt": "CTPark DRESDEN NORD",
+   "ort": "01458 Dresden",
+   "projekt_id": 641991,
+   "pruefaufgabe": 168264076,
+   "einheiten": [
+    {
+     "id": 7001363,
+     "einheit": "Unit 01 (CTFlex)",
+     "halle": 3627.0
+    },
+    {
+     "id": 7001398,
+     "einheit": "Unit 02 (CTFlex)",
+     "halle": 4794.0
+    },
+    {
+     "id": 7001399,
+     "einheit": "Unit 03 (CTSpace)",
+     "halle": 8887.0
+    },
+    {
+     "id": 7001400,
+     "einheit": "Unit 04 (CTSpace)",
+     "halle": 6568.0
+    }
+   ]
+  },
+  {
+   "quelle": "CTP",
+   "objekt": "CTPark SCHLEIZ",
+   "ort": "07907 Schleiz",
+   "projekt_id": 641989,
+   "pruefaufgabe": 168263887,
+   "einheiten": [
+    {
+     "id": 7000941,
+     "einheit": "Unit 01",
+     "halle": 7567.0
+    },
+    {
+     "id": 7000946,
+     "einheit": "Unit 02",
+     "halle": 7075.0
+    }
+   ]
+  },
+  {
+   "quelle": "CTP",
+   "objekt": "CTP LÖBICHAU",
+   "ort": "04626 Löbichau",
+   "projekt_id": null,
+   "pruefaufgabe": 168264005,
+   "einheiten": [
+    {
+     "id": 7001148,
+     "einheit": null,
+     "halle": 7400.0
+    }
+   ]
+  },
+  {
+   "quelle": "CTP",
+   "objekt": "CTP STEGELITZ",
+   "ort": "39291 Stegelitz",
+   "projekt_id": null,
+   "pruefaufgabe": 168264014,
+   "einheiten": [
+    {
+     "id": 7001176,
+     "einheit": null,
+     "halle": 11500.0
+    }
+   ]
+  },
+  {
+   "quelle": "CTP",
+   "objekt": "CTP DREI GLEICHEN",
+   "ort": "99869 Drei Gleichen",
+   "projekt_id": 641992,
+   "pruefaufgabe": 168264165,
+   "einheiten": [
+    {
+     "id": 7001463,
+     "einheit": "Unit 01",
+     "halle": 1850.0
+    },
+    {
+     "id": 7001465,
+     "einheit": "Unit 02",
+     "halle": 1340.0
+    },
+    {
+     "id": 7001500,
+     "einheit": "Unit 03",
+     "halle": 7230.0
+    },
+    {
+     "id": 7001501,
+     "einheit": "Unit 04",
+     "halle": 9530.0
+    },
+    {
+     "id": 7001503,
+     "einheit": "Unit 06",
+     "halle": 4100.0
+    },
+    {
+     "id": 7001504,
+     "einheit": "Unit 07",
+     "halle": 5380.0
+    }
+   ]
+  },
+  {
+   "quelle": "CTP",
+   "objekt": "CTP WITTINGEN",
+   "ort": "29378 Wittingen",
+   "projekt_id": 641990,
+   "pruefaufgabe": 168264047,
+   "einheiten": [
+    {
+     "id": 7001245,
+     "einheit": "Werk I",
+     "halle": 15380.0
+    },
+    {
+     "id": 7001298,
+     "einheit": "Werk II",
+     "halle": 2757.0
+    }
+   ]
+  },
+  {
+   "quelle": "CTP",
+   "objekt": "CTP LAUDA-KÖNIGSHOFEN",
+   "ort": "97922 Lauda-Königshofen",
+   "projekt_id": null,
+   "pruefaufgabe": 168264020,
+   "einheiten": [
+    {
+     "id": 7001177,
+     "einheit": null,
+     "halle": 16540.0
+    }
+   ]
+  },
+  {
+   "quelle": "CTP",
+   "objekt": "CTPark MÜLHEIM AN DER RUHR",
+   "ort": "45476 Mülheim an der Ruhr",
+   "projekt_id": 641994,
+   "pruefaufgabe": 168264350,
+   "einheiten": [
+    {
+     "id": 7001505,
+     "einheit": "Unit 01",
+     "halle": 6912.0
+    },
+    {
+     "id": 7001507,
+     "einheit": "Unit 02",
+     "halle": 10368.0
+    },
+    {
+     "id": 7001508,
+     "einheit": "Unit 03a",
+     "halle": 19584.0
+    },
+    {
+     "id": 7001509,
+     "einheit": "Unit 04",
+     "halle": 5372.0
+    },
+    {
+     "id": 7001510,
+     "einheit": "Unit 05",
+     "halle": 8064.0
+    },
+    {
+     "id": 7001512,
+     "einheit": "Unit 06",
+     "halle": 18432.0
+    },
+    {
+     "id": 7001513,
+     "einheit": "Unit 07",
+     "halle": 18486.0
+    },
+    {
+     "id": 7001514,
+     "einheit": "Unit 08",
+     "halle": 5760.0
+    },
+    {
+     "id": 7001577,
+     "einheit": "Unit 09a",
+     "halle": 10368.0
+    },
+    {
+     "id": 7001578,
+     "einheit": "Unit 09b",
+     "halle": 7872.0
+    }
+   ]
+  },
+  {
+   "quelle": "CTP",
+   "objekt": "CTPark HANAU",
+   "ort": "63457 Hanau",
+   "projekt_id": 641995,
+   "pruefaufgabe": 168265097,
+   "einheiten": [
+    {
+     "id": 7001581,
+     "einheit": "Unit 01",
+     "halle": 4835.0
+    },
+    {
+     "id": 7001582,
+     "einheit": "Unit 02",
+     "halle": 3627.0
+    },
+    {
+     "id": 7001600,
+     "einheit": "Unit 03",
+     "halle": 2732.0
+    },
+    {
+     "id": 7001601,
+     "einheit": "Unit 04",
+     "halle": 3237.0
+    },
+    {
+     "id": 7001602,
+     "einheit": "Unit 05",
+     "halle": 2423.0
+    },
+    {
+     "id": 7001603,
+     "einheit": "Unit 06",
+     "halle": 4794.0
+    },
+    {
+     "id": 7001605,
+     "einheit": "Unit 07",
+     "halle": 4794.0
+    },
+    {
+     "id": 7001606,
+     "einheit": "Unit 08",
+     "halle": 17352.0
+    },
+    {
+     "id": 7001608,
+     "einheit": "Unit 09",
+     "halle": 16720.0
+    },
+    {
+     "id": 7001609,
+     "einheit": "Unit 10",
+     "halle": 11808.0
+    }
+   ]
+  },
+  {
+   "quelle": "CTP",
+   "objekt": "CTP BREMEN NORD",
+   "ort": "28717 Bremen",
+   "projekt_id": null,
+   "pruefaufgabe": 168264031,
+   "einheiten": [
+    {
+     "id": 7001213,
+     "einheit": null,
+     "halle": 8700.0
+    }
+   ]
+  },
+  {
+   "quelle": "Sirius",
+   "objekt": "Sirius Business Park Lübeck",
+   "ort": "23556 Lübeck",
+   "projekt_id": null,
+   "pruefaufgabe": 168264040,
+   "einheiten": [
+    {
+     "id": 7001242,
+     "einheit": null,
+     "halle": 1014.47
+    }
+   ]
+  }
+ ]
+}

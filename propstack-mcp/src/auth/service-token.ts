@@ -7,7 +7,8 @@ import { z } from "zod";
 //   signatur = base64url ohne Padding von HMAC-SHA256(SERVICE_TOKEN_SECRET, "svc." + payload)
 // Geprüft wird bei jedem Aufruf: Wird das Secret gelöscht oder getauscht, gilt kein altes Token mehr.
 
-export const SERVICE_SUBJECTS = ["objekte-handler"] as const;
+/** eigentuemer-listen (22.12.2026): neue Standorte aus den Flächenlisten der Eigentümer, ohne KI, dieselben Sperren. */
+export const SERVICE_SUBJECTS = ["objekte-handler", "eigentuemer-listen"] as const;
 export type ServiceSubject = (typeof SERVICE_SUBJECTS)[number];
 
 /** Höchste Laufzeit eines Tokens (exp − iat). */
@@ -22,7 +23,8 @@ const TOKEN_PATTERN = /^svc\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/;
 const claimsSchema = z.strictObject({
 	sub: z.enum(SERVICE_SUBJECTS),
 	broker_id: z.number().int().positive(),
-	// Slack-Zeitstempel der Nachricht, um die es geht („1764099999.123456“) – landet in Notizen und Protokoll
+	// Slack-Zeitstempel der Nachricht, um die es geht („1764099999.123456“) – landet in Notizen und Protokoll.
+	// eigentuemer-listen hat keine Nachricht und setzt den Beginn des Laufs.
 	ts: z.string().regex(/^\d{9,11}\.\d{6}$/),
 	iat: z.number().int(),
 	exp: z.number().int(),

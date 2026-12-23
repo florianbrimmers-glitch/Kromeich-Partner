@@ -18,13 +18,18 @@ Zerlege die Nachricht in ALLE einzelnen Deal-Items und gib sie als JSON-Liste zu
 - "vermietung": eine (Anschluss-)Vermietung, ein abgeschlossener Mietvertrag, eine verfügbare oder gesuchte Fläche. Beispiele:
   "REALOGIS sichert Anschlussvermietung für CityLink-Logistikimmobilie mit rund 6.000 m² – Nutzer LAMPAG GmbH"
   "TCC und CBRE IM vermieten 10.000 m² Logistikfläche in Schönefeld an die GVS Group"
+  Auch dann "vermietung", wenn die Meldung zeigt, dass ein genannter Nutzer Fläche im Objekt eines anderen bekommt oder bezogen hat – die Fläche ist damit vergeben: ein Entwickler baut FÜR einen Nutzer (Vorvermietung, Built-to-suit), übergibt an ihn, oder der Nutzer zieht ein, eröffnet oder nimmt den Betrieb auf. Beispiele:
+  "Panattoni entwickelt in Hagen eine Halle für Lesjöfors"
+  "Movianto nimmt den Vollbetrieb im VGP Park Wiesloch-Walldorf auf"
 - "transaktion": An-/Verkauf, Investment, Erwerb einer Immobilie. Beispiel:
   "Realterm erwirbt 25.620 m² große Logistikimmobilie bei Hamburg"
-- "neubau": Neubau-Ankündigung, Baustart, Fertigstellung, Richtfest. Beispiel:
+- "neubau": Neubau-Ankündigung, Baustart, Fertigstellung, Richtfest – ohne genannten Nutzer, oder ein Unternehmen baut für sich selbst. Beispiel:
   "Verdion errichtet 24.000 m² Logistik- und Gewerbezentrum bei Köln"
 - "sonstiges": Marktnews ohne konkreten Flächen-Deal, Personalien, Smalltalk, Emojis.
 
-Setze ist_vermietung=true GENAU DANN, wenn deal_typ == "vermietung". Reine An-/Verkaufstransaktionen und Neubauten sind KEINE Vermietung.
+Setze ist_vermietung=true GENAU DANN, wenn deal_typ == "vermietung". Reine An-/Verkaufstransaktionen und Neubauten sind KEINE Vermietung. Nennt die Meldung einen Käufer oder Erwerber, ist es eine "transaktion" – auch wenn das Objekt vermietet ist.
+
+Setze ist_verlaengerung=true, wenn ein bestehender Mieter seinen Mietvertrag nur verlängert ("verlängert den Mietvertrag", "bleibt am Standort"). Dann wird keine Fläche neu vergeben. Eine Erweiterung um zusätzliche Fläche ist KEINE Verlängerung (ist_verlaengerung=false).
 
 Extrahiere pro Deal zusätzlich (null wenn nicht vorhanden):
 - strasse: NUR der Straßenname, OHNE Hausnummer (meist nicht vorhanden – dann null)
@@ -33,7 +38,7 @@ Extrahiere pro Deal zusätzlich (null wenn nicht vorhanden):
 - objekt_name: Projektname, Immobilienname oder die zentrale Firma (Eigentümer/Entwickler/Projekt), z.B. "CityLink Dortmund", "Logicor-Park Langenfeld"
 - groessen_hinweis: Quadratmeterzahl als String oder null (z.B. "6000")
 - mieter: der Mieter/Nutzer, falls genannt
-- vermieter: der Vermieter/Eigentümer, falls genannt
+- vermieter: der Vermieter/Eigentümer, falls genannt – nur der Firmenname, keine Umschreibung ("ein Investor" -> null)
 - confidence: 0.0-1.0 – wie sicher bist du bei deal_typ UND den extrahierten Daten
 - begruendung: 1 kurzer Satz
 
@@ -50,6 +55,7 @@ Antworte ausschließlich mit einem JSON-Objekt dieser Form:
       "groessen_hinweis": "..." | null,
       "mieter": "..." | null,
       "vermieter": "..." | null,
+      "ist_verlaengerung": true | false,
       "confidence": 0.0,
       "begruendung": "..."
     }}
