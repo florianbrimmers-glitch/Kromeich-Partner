@@ -55,6 +55,7 @@ import {
 import { createTask, createTaskInput } from "./task-tools";
 import { setDealStage, setDealStageInput } from "./deal-tools";
 import { createSearchProfile, createSearchProfileInput } from "./search-profile-tools";
+import { createDeal, createDealInput } from "./deal-create";
 import { createCompany, createCompanyInput, createContactLinked, linkContactCompany, linkContactCompanyInput } from "./company-tools";
 import { dashboardDaten, dashboardDatenInput } from "../dashboard/aufbau";
 import { D1DashboardStore, type DashboardStore } from "../dashboard/store";
@@ -338,6 +339,13 @@ export function registerWriteTools(server: McpServer, ctx: ToolContext): void {
 		setProjectOwnerInput,
 		false,
 		setProjectOwner,
+	);
+	register(
+		"create_deal",
+		"Deal anlegen: Interessent (Kontakt) ↔ Objekt oder Projekt in einer Pipeline-Phase, ein Deal je Aufruf. Beim Versand eines Exposés aus Propstack entsteht der Deal von selbst – dann nicht noch einmal anlegen. Pipelines: Miete „300 …“, Kauf „200 …“; Objekte mit eigener Pipeline (z. B. „300 Leverkusen“) nur dort. Passt die Phase nicht, nennt die Meldung die passenden mit IDs. Gibt es den Deal schon, auch abgesagt, wird nichts angelegt. Abschluss- und Absage-Phasen setzt ein Mensch in Propstack. Betreuer wird der angemeldete Nutzer. Dem Nutzer melden: Kontakt, Objekt, Pipeline, Phase, warning, hints und not_applied. Phase ändern: set_deal_stage; löschen oder absagen geht nur in Propstack.",
+		createDealInput,
+		false,
+		createDeal,
 	);
 	register(
 		"set_deal_stage",
