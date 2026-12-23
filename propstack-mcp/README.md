@@ -562,8 +562,12 @@ Anlass: Florian wollte einen Deal auf „Besichtigung durchgeführt“ setzen �
 - **Notiz:** steht wörtlich im Eigentümer-Report (Beschluss 27.11.2026). Deshalb schreibt der Connector keinen Herkunftsvermerk hinein; wer angelegt hat, zeigen Betreuer und Write-Log.
 - **Abgewiesen:** Abschluss- und Absage-Phasen, „100 Eigentümer“, archivierte Datensätze, der Eigentümer als Interessent. Hinweis statt Abbruch: Objekt nicht in Vermarktung, andere Deals zum selben Projekt, widerrufene Einwilligung.
 - **Probebetrieb (`CREATE_DEAL_TEST_ONLY`):** nur Testkontakt mit Testobjekt (`MCP-TEST`) bzw. Projekt mit `MCP-TEST` im Namen. Nur für Menschen, nicht im Service-Zugang. Kosten: 8 bis 11 Anfragen, mit Nachsetzen höchstens 17.
-- **Tests:** 13 Fälle in `test/deal-create.test.ts`; Gegenprobe mit 34 eingebauten Fehlern – alle gefunden.
-- **Offen – Beleg steht aus:** erster Schreibtest am Testkontakt 38363861 mit Testobjekt 6375202 (und einmal nur am Testprojekt).
+- **Probe live (23.12.2026, 15:21 Uhr):** Testkontakt 38363861 mit Testobjekt 6375202 → Deal 109312210; derselbe Aufruf noch einmal → als Dublette abgelehnt; nur mit Testprojekt 603710 → Deal 109312326. Propstack nennt die ID, füllt die Pipeline und beim Objekt auch das Projekt selbst und legt weder Aktivität noch Mail an.
+- **Vergleich mit den von Hand angelegten Deals (nur gelesen, 23.12.2026; 29 Felder):**
+  - **Datum des Deals (`start_date`) fehlte** – die Oberfläche füllt es beim Anlegen, die Schnittstelle nicht. Seit Oktober fehlt es sonst nur 9 Deals in „300 Leverkusen“, die am 05.11.2026 binnen 25 Sekunden entstanden (also maschinell), und 15 Zeilen ohne Phase. Das Team ändert das Datum auch von Hand. Ab v0.23.1 schickt das Tool den Zeitpunkt des Anlegens mit. Die Doku nennt das Feld `date`, die Antworten nennen es `start_date`: Wird `start_date` verworfen, kommt es unter `date` nach. **Offen:** welcher Name zählt – zeigt die nächste Probe.
+  - **Quelle:** Beide Probe-Deals tragen „Homepage“ (211511), die Quelle des Testkontakts. Unter den 2.115 übrigen Deals hat keiner eine Quelle, deren Kontakte auch nicht – der Deal erbt sie also offenbar vom Kontakt. Kein Fehler des Tools.
+- **Tests:** 14 Fälle in `test/deal-create.test.ts`; Gegenprobe mit 40 eingebauten Fehlern – alle gefunden.
+- **Offen:** Blick auf die Karten in der Oberfläche; erst danach Freigabe für echte Deals.
 - Neues Tool: einmal „Immer erlauben“. Die vorhandenen Tools sind unverändert.
 
 ### Dokumente intern anhängen: `document_upload_url` (ab v0.21.0, Auftrag Florian 04.12.2026)
@@ -579,7 +583,6 @@ Anlass: Das Mietangebot von Logicor an COSCO (PDF) sollte an Rheine (Projekt 603
 - **In der Oberfläche gesehen (Florian, 05.12.2026):** Das Test-PDF steht am Objekt unter Medien → Dokumente, außerhalb der Ordner („Unterlagen Upload Vermietung“, „Objektunterlagen“, „Sensible Daten“). Danach das erste echte Dokument: Mietangebot Logicor an COSCO (1,8 MB) an Projekt 603018 → Dokument 13719008, Schalter bestätigt. Offen: ob Kollegen private Dokumente sehen und ob Propstack Dokumente an Portale gibt.
 
 - **Tests:** 16 Fälle in `test/document-upload.test.ts`; Gegenprobe mit 18 eingebauten Fehlern (Schalter, Nachsetzen, PDF-, Größen- und Anzahlprüfung, Einmal-Adresse, Ablauf, Rechte-Meldung, Ziel, Titel) – alle gefunden.
-- Neues Tool: einmal „Immer erlauben“ in den Organisationseinstellungen. Die vorhandenen Tools sind unverändert.
 - Neues Tool: einmal „Immer erlauben“ in den Organisationseinstellungen. Die vorhandenen Tools sind unverändert.
 
 ### Suchprofil anlegen: `create_search_profile` (ab v0.22.0, Auftrag Florian 22.12.2026)
