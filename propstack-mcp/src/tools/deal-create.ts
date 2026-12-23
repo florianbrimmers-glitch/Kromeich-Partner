@@ -29,6 +29,10 @@ type Target = Party & { kind: "object" | "project"; record: Raw; projectId?: num
 
 const GENERAL_PIPELINES = ["mieter", "investment"];
 const ACTIVE_STATUSES = [163674, 163675];
+/** Fehlt eines davon, stimmt der Deal trotzdem: melden, aber nicht warnen. */
+const MINOR_FIELDS = ["broker_id", "note", "start_date"];
+/** Beim Nachsetzen der Name aus der Doku: Sie nennt „Datum des Deals“ date, die Antworten nennen es start_date. */
+const RETRY_AS: Record<string, string> = { start_date: "date" };
 
 export const createDealInput = {
 	contact_id: id.describe("Interessent (Kontakt-ID über search_contacts)"),
@@ -159,7 +163,7 @@ const describeDeal = (row: Raw, index: Map<number, StageInfo>, lost: boolean): R
 	});
 };
 
-export async function createDeal(deps: WriteDeps & { testOnly?: boolean }, input: z.infer<z.ZodObject<typeof createDealInput>>): Promise<ToolOutput> {
+export async function createDeal(deps: WriteDeps & { now?: () => Date; testOnly?: boolean }, input: z.infer<z.ZodObject<typeof createDealInput>>): Promise<ToolOutput> {
 	const { client, user } = deps;
 	if ((input.object_id === undefined) === (input.project_id === undefined)) throw new PropstackError("Genau eins von object_id oder project_id angeben.", 400);
 	const contact = await loadRecord("Kontakt", input.contact_id, (given) => client.getContact(given));
@@ -205,6 +209,8 @@ export async function createDeal(deps: WriteDeps & { testOnly?: boolean }, input
 		broker_id: user.brokerId,
 		client_id: input.contact_id,
 		deal_stage_id: input.stage_id,
+		// Füllt nur die Oberfläche von selbst: Den Probe-Deals vom 23.12.2026 fehlte es
+		start_date: (deps.now?.() ?? new Date()).toISOString(),
 		...(target.kind === "object" ? { property_id: target.id } : { project_id: target.id }),
 		...(input.note ? { note: input.note } : {}),
 	};
@@ -230,6 +236,8 @@ export async function createDeal(deps: WriteDeps & { testOnly?: boolean }, input
 
 	// Gegenlesen. Die Antwort beschreibt die Doku nicht: Nennt sie keine ID, den neuen Deal des Kontakts suchen.
 	const errors: string[] = [];
+	// Das Datum kommt in deutscher Zeit zurück – es zählt nur, ob es da ist
+	const unsaved = (deal: Raw) => notApplied(fields, { ...deal, start_date: deal.start_date ? fields.start_date : null });
 	let dealId = positiveId(response?.id) ?? positiveId((response?.data as Raw | undefined)?.id);
 	let missing: string[] = [];
 	let stored: Raw | undefined;
@@ -240,17 +248,17 @@ export async function createDeal(deps: WriteDeps & { testOnly?: boolean }, input
 			if (dealId === undefined) throw new PropstackError("neuer Deal nicht gefunden", 0);
 		}
 		stored = await loadDeal(client, dealId);
-		missing = notApplied(fields, stored);
+		missing = unsaved(stored);
 		if (missing.length) {
 			for (const key of missing) {
 				try {
-					await client.updateDeal(dealId, { [key]: fields[key] });
+					await client.updateDeal(dealId, { [RETRY_AS[key] ?? key]: fields[key] });
 				} catch (error) {
 					errors.push(`${key}: ${(error as Error).message}`);
 				}
 			}
 			stored = await loadDeal(client, dealId);
-			missing = notApplied(fields, stored);
+			missing = unsaved(stored);
 		}
 	} catch (error) {
 		errors.push(`Gegenlesen: ${(error as Error).message}`);
@@ -261,7 +269,7 @@ export async function createDeal(deps: WriteDeps & { testOnly?: boolean }, input
 		notApplied: missing,
 		status: missing.length || errors.length ? "done_with_gaps" : "done",
 	});
-	const wrong = missing.filter((key) => key !== "broker_id" && key !== "note");
+	const wrong = missing.filter((key) => !MINOR_FIELDS.includes(key));
 	const warning = wrong.length
 		? `Der Deal ist angelegt, aber Propstack hat ${wrong.join(", ")} nicht übernommen – bitte sofort in Propstack prüfen und notfalls löschen.`
 		: errors.some((error) => error.startsWith("Gegenlesen"))

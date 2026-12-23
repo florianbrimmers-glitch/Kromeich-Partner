@@ -9,6 +9,9 @@ import { SERVICE_TOOLS } from "../src/tools/service-rules";
 // - Einheit (new=1): marketing_type "RENT"/"BUY", city "Lingen (Ems)", property_status {id, name} oder null, relationships.
 // - Projekt: for_rent true/false/null, city. Pipelines mit Ortsnamen gehören zu genau einem Mandat (516623 = Leverkusen).
 
+const NOW = "2026-12-23T14:21:20.000Z";
+/** So liefert Propstack dasselbe Datum zurück */
+const NOW_STORED = "2026-12-23T15:21:20.000+01:00";
 const USER = { brokerId: 347158, email: "test@example.org", name: "Test" };
 const page = (rows: Record<string, unknown>[]): Page => ({ rows, total: rows.length });
 const stages = (...list: [number, string, number][]) => list.map(([id, name, chance]) => ({ chance, id, name, position: 0 }));
@@ -77,7 +80,10 @@ function run(input: Partial<Parameters<typeof createDeal>[1]> = {}, options: Wor
 	const calls: { method: string; args: unknown[] }[] = [];
 	const stored: Record<string, unknown> = { id: 109000001, note: null, project_id: 603710, reservation_reason_id: null };
 	let created = false;
-	const put = (fields: Record<string, unknown>, dropped: string[]) => Object.assign(stored, Object.fromEntries(Object.entries(fields).filter(([key]) => !dropped.includes(key))));
+	const put = (fields: Record<string, unknown>, dropped: string[]) => {
+		const { date, start_date = date, ...kept } = Object.fromEntries(Object.entries(fields).filter(([key]) => !dropped.includes(key)));
+		Object.assign(stored, kept, start_date ? { start_date: NOW_STORED } : {});
+	};
 	const always = options.dropAlways ?? [];
 	const impl: Record<string, (...args: never[]) => unknown> = {
 		createDeal: (fields: Record<string, unknown>) => {
@@ -121,7 +127,7 @@ function run(input: Partial<Parameters<typeof createDeal>[1]> = {}, options: Wor
 	) as unknown as PropstackClient;
 	const log = fakeDb();
 	const result = createDeal(
-		{ client, db: options.withoutDb ? undefined : log.db, user: USER, ...(options.testOnly === undefined ? {} : { testOnly: options.testOnly }) },
+		{ client, db: options.withoutDb ? undefined : log.db, now: () => new Date(NOW), user: USER, ...(options.testOnly === undefined ? {} : { testOnly: options.testOnly }) },
 		{ contact_id: 38363861, object_id: 6375202, stage_id: 495503, ...input },
 	);
 	const of = (method: string) => calls.filter((call) => call.method === method).map((call) => call.args);
@@ -142,7 +148,7 @@ describe("create_deal – Deal anlegen (23.12.2026)", () => {
 	it("legt den Deal beim angemeldeten Nutzer an, liest gegen und protokolliert – ohne Herkunftsvermerk in der Notiz", async () => {
 		const t = run({ note: "Sucht ab Q3/2027." });
 		const out = await t.result;
-		expect(t.of("createDeal")).toEqual([[{ broker_id: 347158, client_id: 38363861, deal_stage_id: 495503, note: "Sucht ab Q3/2027.", property_id: 6375202 }]]);
+		expect(t.of("createDeal")).toEqual([[{ broker_id: 347158, client_id: 38363861, deal_stage_id: 495503, note: "Sucht ab Q3/2027.", property_id: 6375202, start_date: NOW }]]);
 		expect(out).toEqual({
 			count: 1,
 			result: {
@@ -180,7 +186,7 @@ describe("create_deal – Deal anlegen (23.12.2026)", () => {
 		const project = { city: "Hillscheid", for_rent: null, id: 603710, name: "MCP-TEST Logistikhalle in (56) Hillscheid", relationships: [] };
 		const t = run({ object_id: undefined, project_id: 603710 }, { project });
 		expect((await t.result).result).toMatchObject({ created: true, project: { id: 603710 }, stage: { name: "Vorauswahl" } });
-		expect(t.of("createDeal")[0][0]).toEqual({ broker_id: 347158, client_id: 38363861, deal_stage_id: 495503, project_id: 603710 });
+		expect(t.of("createDeal")[0][0]).toEqual({ broker_id: 347158, client_id: 38363861, deal_stage_id: 495503, project_id: 603710, start_date: NOW });
 		expect((await run({ object_id: undefined, project_id: 603710, stage_id: 279509 }, { project: { ...project, for_rent: false } }).result).result).toMatchObject({ pipeline: "200 Investment" });
 		await refused(run({ object_id: undefined, project_id: 603710, stage_id: 279509 }, { project: { ...project, for_rent: true } }), /Pipeline für Verkauf, das Projekt steht zur Miete/);
 		for (const both of [{ project_id: 603710 }, { object_id: undefined }]) await refused(run(both, { project }), "Genau eins von object_id oder project_id angeben.");
@@ -255,6 +261,17 @@ describe("create_deal – Deal anlegen (23.12.2026)", () => {
 			expect(out, field).not.toHaveProperty("read_back");
 			expect(t.updates.map((update) => [update[0], update[2]]), field).toEqual([["done_with_gaps", JSON.stringify([field])]]);
 		}
+	});
+
+	// Den ersten Probe-Deals (109312210, 109312326) fehlte „Datum des Deals“; die Doku nennt das Feld date, die Antwort start_date
+	it("Datum des Deals: wird mitgeschickt; verworfen kommt es unter dem Namen aus der Doku nach; fehlt es, nur melden", async () => {
+		const repaired = run({}, { dropOnCreate: ["start_date"] });
+		expect((await repaired.result).result).toMatchObject({ read_back: "bestätigt" });
+		expect(repaired.of("updateDeal")).toEqual([[109000001, { date: NOW }]]);
+		const without = (await run({}, { dropAlways: ["start_date", "date"] }).result).result;
+		expect(without).toMatchObject({ created: true, not_applied: ["start_date"] });
+		expect(without).not.toHaveProperty("warning");
+		expect(without).not.toHaveProperty("read_back");
 	});
 
 	it("Antwort ohne ID: der neue Deal des Kontakts wird gesucht – auch {data: {id}} geht", async () => {
