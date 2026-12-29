@@ -4,7 +4,12 @@
 // am Rand heller und mit Gischtsaum, in der Mitte dunkel. Nebel wie beim
 // Gelaende aus derselben Textur.
 shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx;
+// specular_disabled IST PFLICHT (It. 91): die Karte ist orthogonal, der
+// Glanz der Sonne wird aber wie bei einer Kamera mit Fluchtpunkt gerechnet.
+// Auf der spiegelglatten Flaeche wurde daraus ein fester Fleck im BILD:
+// weit herausgezoomt war jeder See unten links weiss. Der Himmel spiegelt
+// sich weiter, das betrifft nur den direkten Sonnenglanz.
+render_mode diffuse_burley, specular_disabled;
 
 uniform sampler2D noise : repeat_enable, filter_linear;
 // repeat_disable IST PFLICHT: ohne das mischt der Filter am unteren

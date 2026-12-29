@@ -154,6 +154,11 @@ func _test_walkable_is_flat() -> void:
 		% [Map3D.WALK_MAX, str(bad.slice(0, 5))])
 	_check(peak > 0.3, "Gebirge ragt auf (hoechste Kachelmitte %.2f)" % peak)
 	_check(deep < Map3D.WATER_LEVEL, "Wasser liegt unter dem Spiegel (%.2f)" % deep)
+	# Sonnenglanz auf dem Wasser macht Seen am Bildrand weiss (It. 91). Ohne
+	# Grafikkarte laesst sich das hier nicht rendern, nur festhalten.
+	var wcode: String = (_view.water_node().material_override as ShaderMaterial).shader.code
+	_check(wcode.contains("render_mode diffuse_burley, specular_disabled;"),
+		"das Wasser hat keinen Sonnenglanz")
 	_check(_view.land_node() != null and _view.water_node() != null,
 		"Gelaende und Wasser sind gebaut")
 	_done.append("_test_walkable_is_flat")
