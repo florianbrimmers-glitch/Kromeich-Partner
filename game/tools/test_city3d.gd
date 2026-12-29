@@ -37,6 +37,7 @@ func _init() -> void:
 	await _test_every_plot_has_a_model()
 	await _test_unbuilt_shows_scaffold()
 	await _test_screen_integration()
+	await _test_build_panel()
 
 	var missing: Array = []
 	for m in get_method_list():
@@ -204,6 +205,91 @@ func _check_occlusion(v, plots: Array) -> void:
 			% [MAX_HIDDEN * 100.0, max_frac * 100.0, str(worst)])
 
 
+# Das Baufenster im echten Spiel (It. 85): echte Weltkarte, echte Kasse,
+# echte Beruehrungen. Gekauft wird erst mit "Bauen".
+func _test_build_panel() -> void:
+	print("== Baufenster ==")
+	root.size = Vector2i(DEVICE_W, DEVICE_H)
+	var wm = (load("res://scenes/WorldMap.tscn") as PackedScene).instantiate()
+	root.add_child(wm)
+	await process_frame
+	wm.call("_start", 4711, 1)
+	await process_frame
+	var idx := -1
+	for i in range(wm._cities.size()):
+		if int(wm._cities[i]["owner"]) == wm.OWNER_HERO:
+			idx = i
+	wm.call("_show_city", idx)
+	for i in range(3):
+		await process_frame
+	var cs = wm._city_screen
+	var built: Array = wm._cities[idx]["buildings"]
+	var before: int = built.size()
+	for r in Wallet.RESOURCE_IDS:
+		wm._purse.add(r, 99999)
+	wm.call("_show_city", idx)
+
+	# Doppeltipp auf JEDEN Bauplatz, als echte Beruehrung.
+	var opened: Array = []
+	for p in (cs._plots as Array).duplicate():
+		cs._close_build_panel()
+		var at: Vector2 = cs._stage_rect().position + cs._city3d.project_point(
+			cs._city3d.plot_anchor(float(p["lx"]), float(p["ly"])))
+		for n in range(2):
+			for down in [true, false]:
+				var ev := InputEventScreenTouch.new()
+				ev.position = root.get_final_transform() * at
+				ev.pressed = down
+				Input.parse_input_event(ev)
+				Input.flush_buffered_events()
+		if cs._build_panel != null and cs._build_panel.visible:
+			opened.append(String(p["id"]))
+	_check(opened.size() >= 7, "Beruehrung oeffnet das Fenster (%s)" % str(opened))
+	_check(built.size() == before, "ein Doppeltipp kauft nichts")
+
+	# Passt der Inhalt ins Fenster? Fuer jedes Gebaeude, jede Fraktion und
+	# den laengsten Fall (nichts bezahlbar).
+	var purse = wm._purse
+	var ctx: Dictionary = wm.call("_city_ctx", idx)
+	var too_big: Array = []
+	var no_info: Array = []
+	for fac in range(4):
+		var c2: Dictionary = ctx.duplicate()
+		c2["city"] = {"faction": fac, "buildings": [], "garrison": []}
+		c2["wallet"] = Wallet.new()
+		cs.refresh(c2)
+		for def in ctx["buildings"]:
+			if String(def.get("info", "")) == "":
+				no_info.append(String(def["id"]))
+			cs._open_build_panel(String(def["id"]))
+			await process_frame
+			await process_frame
+			var vb := cs._build_panel.get_node("VB") as Control
+			if vb.get_combined_minimum_size().y > cs._build_panel.size.y - 64.0 \
+					or vb.get_combined_minimum_size().x > cs._build_panel.size.x - 64.0:
+				too_big.append("%d/%s %s" % [fac, def["id"],
+					str(vb.get_combined_minimum_size())])
+			if not cs._build_btn.disabled:
+				too_big.append("%s kaufbar ohne Gold" % def["id"])
+	_check(too_big.is_empty(), "Inhalt passt ins Fenster (%s)" % str(too_big))
+	_check(no_info.is_empty(), "jedes Gebaeude erklaert seine Wirkung")
+
+	# Und der echte Kauf.
+	cs.refresh(ctx)
+	var gold: int = purse.get_amount("gold")
+	cs._open_build_panel("kaserne")
+	cs._build_btn.pressed.emit()
+	_check(not built.has("kaserne"), "die Sperre haelt direkt nach dem Oeffnen")
+	cs.build_lock_ms = 0
+	cs._build_btn.pressed.emit()
+	_check(built.has("kaserne") and purse.get_amount("gold") == gold - 500,
+		"Bauen kauft genau einmal")
+	_check(not cs._build_panel.visible, "danach ist das Fenster zu")
+	wm.queue_free()
+	await process_frame
+	_done.append("_test_build_panel")
+
+
 func _layout_s(bid: String) -> float:
 	var f := FileAccess.open("res://data/city_layout.json", FileAccess.READ)
 	var d: Dictionary = JSON.parse_string(f.get_as_text()) as Dictionary
@@ -263,14 +349,17 @@ func _test_screen_integration() -> void:
 	cs.build_requested.connect(func(bid: String) -> void: _built.append(bid))
 	var stage: Rect2 = cs._stage_rect()
 	var open_ids: Array = []
+	var seen: Array = []
 	for p2 in (cs.get("_plots") as Array).duplicate():
 		if String(p2["id"]) in [String(ids[0]), String(ids[1])]:
 			continue
 		open_ids.append(String(p2["id"]))
 		cs._handle_tap(stage.position + v.project_point(
 			v.plot_anchor(float(p2["lx"]), float(p2["ly"]))))
-	_check(open_ids.size() == 7 and _built == open_ids,
-		"Tipp in 3D loest den Bau aus (%s vs %s)" % [str(_built), str(open_ids)])
+		seen.append(String(cs._build_bid) if cs._build_panel.visible else "")
+	_check(open_ids.size() == 7 and seen == open_ids and _built.is_empty(),
+		"Tipp in 3D oeffnet das passende Baufenster und kauft nichts (%s)" % str(seen))
+	cs._close_build_panel()
 
 	# Geschlossen darf die Stadt nicht weiterrendern - sonst zahlt jeder
 	# Spieler auf der Weltkarte dauerhaft fuer einen unsichtbaren Schirm.

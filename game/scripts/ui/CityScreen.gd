@@ -90,6 +90,16 @@ var _recruit_buttons: Dictionary = {}
 # Garnison-Panel (M9b): wird bei jedem Oeffnen neu aufgebaut, weil sich
 # beide Seiten (Held/Stadt) staendig aendern.
 var _gar_panel: Panel
+# Baufenster (It. 85): Wirkung, Kosten und Einheiten VOR dem Kauf.
+var _build_panel: Panel
+var _build_title: Label
+var _build_box: VBoxContainer
+var _build_btn: Button
+var _build_bid: String = ""
+var _build_opened_ms: int = 0
+# Das Fenster geht unter dem Finger auf. Ohne Sperre kauft ein schneller
+# Doppeltipp auf den Bauplatz, was darunter "Bauen" heisst.
+var build_lock_ms: int = 400
 var _gar_rows: VBoxContainer
 var _gar_title: Label
 var _hire_btn: Button
@@ -213,7 +223,9 @@ func _build_hud() -> void:
 	close_btn.offset_left = -240
 	close_btn.offset_top = 30
 	close_btn.offset_right = -20
-	close_btn.pressed.connect(func() -> void: closed.emit())
+	close_btn.pressed.connect(func() -> void:
+		_close_build_panel()
+		closed.emit())
 	add_child(close_btn)
 
 	_status = Label.new()
@@ -245,6 +257,7 @@ func open(ctx: Dictionary) -> void:
 	_update_hud()
 	_refresh_trade_labels()
 	_refresh_recruit_labels()
+	_refresh_build_panel()
 	if _gar_panel != null and _gar_panel.visible:
 		_fill_garrison_rows()
 	queue_redraw()
@@ -255,6 +268,7 @@ func refresh(ctx: Dictionary) -> void:
 	_update_hud()
 	_refresh_trade_labels()
 	_refresh_recruit_labels()
+	_refresh_build_panel()
 	if _gar_panel != null and _gar_panel.visible:
 		_fill_garrison_rows()
 	queue_redraw()
@@ -750,6 +764,11 @@ func _plot_subline(def: Dictionary, is_built: bool, fid: int) -> String:
 # "requires" tolerant lesen (String ODER Array, z.B. Zitadelle braucht
 # Reiterei UND Mauer) und die noch fehlenden als Anzeige-Namen liefern.
 func _missing_requires(def: Dictionary) -> Array:
+	return _missing_require_ids(def).map(
+		func(r: Variant) -> String: return String(r).capitalize())
+
+
+func _missing_require_ids(def: Dictionary) -> Array:
 	var raw: Variant = def.get("requires", null)
 	if raw == null:
 		return []
@@ -757,7 +776,7 @@ func _missing_requires(def: Dictionary) -> Array:
 	var missing: Array = []
 	for r in reqs:
 		if not _city_has(String(r)):
-			missing.append(String(r).capitalize())
+			missing.append(String(r))
 	return missing
 
 
@@ -900,10 +919,16 @@ func _act_on_plot(p: Dictionary) -> void:
 	# Ein Klick auf jeden Bauplatz-Tap. Das eigentliche Bauen bzw.
 	# Rekrutieren macht sein eigenes Geraeusch im WorldMapScreen.
 	Sound.play("ui_tap")
+	# Neben einem offenen Fenster getippt: es weicht dem neuen.
+	_close_build_panel()
+	if _recruit_panel != null:
+		_recruit_panel.visible = false
+	if _trade_panel != null:
+		_trade_panel.visible = false
 	var bid: String = String(p["id"])
 	var fid: int = _faction_id()
 	if not bool(p["built"]):
-		build_requested.emit(bid)
+		_open_build_panel(bid)
 		return
 	if not UnitType.units_for_building(fid, bid).is_empty():
 		_open_recruit_panel(bid)
@@ -980,6 +1005,177 @@ func _texture_with_ext(path_no_ext: String) -> Texture2D:
 		if t != null:
 			return t
 	return null
+
+
+# --- Baufenster (It. 85) ---
+# Reine Anzeige wie die anderen Fenster: gekauft wird ueber
+# build_requested, gerechnet im WorldMapScreen.
+
+const BUILD_OK := Color(0.6, 0.95, 0.6)
+const BUILD_BAD := Color(1.0, 0.66, 0.62)
+
+
+func _open_build_panel(bid: String) -> void:
+	if _build_panel == null:
+		_build_build_panel()
+	_build_bid = bid
+	_build_opened_ms = Time.get_ticks_msec()
+	_build_panel.visible = true
+	_refresh_build_panel()
+
+
+func _close_build_panel() -> void:
+	if _build_panel != null:
+		_build_panel.visible = false
+
+
+func _building_def(bid: String) -> Dictionary:
+	for def in _ctx.get("buildings", []):
+		if String(def["id"]) == bid:
+			return def
+	return {}
+
+
+func _refresh_build_panel() -> void:
+	if _build_panel == null or not _build_panel.visible:
+		return
+	var def: Dictionary = _building_def(_build_bid)
+	if def.is_empty() or _city_has(_build_bid):
+		_close_build_panel()
+		return
+	_build_title.text = String(def["name"])
+	for c in _build_box.get_children():
+		_build_box.remove_child(c)
+		c.queue_free()
+	var info: String = String(def.get("info", def.get("effect", "")))
+	if def.has("info_args"):
+		info = info % (def["info_args"] as Array)
+	_build_line(info, 28)
+	for uid in UnitType.units_for_building(_faction_id(), _build_bid):
+		_build_unit_row(String(uid))
+
+	# Kosten einzeln und ausgeschrieben, mit dem eigenen Bestand daneben.
+	_build_line("Kosten", 28, Color(1.0, 0.85, 0.25))
+	var purse: Wallet = _wallet()
+	var cost: Dictionary = def.get("cost", {})
+	var short: Array = []
+	for res in Wallet.RESOURCE_IDS:
+		var need: int = int(cost.get(res, 0))
+		if need <= 0:
+			continue
+		var have: int = purse.get_amount(res) if purse != null else 0
+		_build_line("%d %s  (du hast %d)" % [need, Wallet.display_name(res), have],
+			26, BUILD_OK if have >= need else BUILD_BAD)
+		if have < need:
+			short.append("%d %s" % [need - have, Wallet.display_name(res)])
+
+	var req: Array = []
+	for id in _missing_require_ids(def):
+		req.append(String(_building_def(id).get("name", String(id).capitalize())))
+	if not req.is_empty():
+		_build_line("Zuerst bauen: " + " und ".join(req), 28, BUILD_BAD)
+	if not short.is_empty():
+		_build_line("Es fehlt: " + ", ".join(short), 28, BUILD_BAD)
+	_build_btn.disabled = not req.is_empty() or not short.is_empty() \
+		or not bool(_ctx.get("own_city", true))
+
+
+func _build_line(txt: String, fsize: int, col: Color = Color(0.95, 0.95, 0.98)) -> void:
+	var l := Label.new()
+	l.text = txt
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size", fsize)
+	l.add_theme_color_override("font_color", col)
+	_build_box.add_child(l)
+
+
+func _build_unit_row(u: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	_build_box.add_child(row)
+	var icon: TextureRect = UnitArt.icon(u, RECRUIT_ICON_PX)
+	if icon != null:
+		row.add_child(icon)
+	var lbl := Label.new()
+	lbl.add_theme_font_size_override("font_size", 24)
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var price: Array = []
+	var cost: Dictionary = UnitType.cost_dict_of(u)
+	for res in Wallet.RESOURCE_IDS:
+		if int(cost.get(res, 0)) > 0:
+			price.append("%d %s" % [int(cost[res]), Wallet.display_name(res)])
+	lbl.text = "%s (Stufe %d), +%d pro Woche, je %s\n%s" % [UnitType.name_of(u),
+		UnitType.tier_of(u), UnitType.growth_of(u),
+		", ".join(price), UnitArt.stat_line(u)]
+	row.add_child(lbl)
+
+
+func _on_build_pressed() -> void:
+	if Time.get_ticks_msec() - _build_opened_ms < build_lock_ms:
+		return
+	_close_build_panel()
+	build_requested.emit(_build_bid)
+
+
+func _build_build_panel() -> void:
+	var panel := Panel.new()
+	panel.visible = false
+	panel.anchor_left = 0.5
+	panel.anchor_top = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_bottom = 0.5
+	panel.offset_left = -440
+	panel.offset_top = -440
+	panel.offset_right = 440
+	panel.offset_bottom = 440
+	add_child(panel)
+	_build_panel = panel
+
+	var bg := ColorRect.new()
+	bg.color = Color(0.08, 0.09, 0.12, 1.0)
+	bg.anchor_right = 1.0
+	bg.anchor_bottom = 1.0
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(bg)
+
+	var vb := VBoxContainer.new()
+	vb.name = "VB"
+	vb.anchor_right = 1.0
+	vb.anchor_bottom = 1.0
+	vb.offset_left = 32
+	vb.offset_top = 32
+	vb.offset_right = -32
+	vb.offset_bottom = -32
+	vb.add_theme_constant_override("separation", 18)
+	panel.add_child(vb)
+
+	_build_title = Label.new()
+	_build_title.add_theme_font_size_override("font_size", 40)
+	vb.add_child(_build_title)
+
+	_build_box = VBoxContainer.new()
+	_build_box.add_theme_constant_override("separation", 12)
+	vb.add_child(_build_box)
+
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vb.add_child(spacer)
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 18)
+	vb.add_child(row)
+	var cancel := Button.new()
+	cancel.text = "Schliessen"
+	cancel.pressed.connect(_close_build_panel)
+	_build_btn = Button.new()
+	_build_btn.text = "Bauen"
+	_build_btn.pressed.connect(_on_build_pressed)
+	for b in [cancel, _build_btn]:
+		(b as Button).custom_minimum_size = Vector2(0, 100)
+		(b as Button).size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		(b as Button).add_theme_font_size_override("font_size", 32)
+		row.add_child(b)
 
 
 # --- Markt-Tausch-Panel (M3 Teil 2) ---

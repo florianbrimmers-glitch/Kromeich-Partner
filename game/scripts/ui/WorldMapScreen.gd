@@ -416,15 +416,24 @@ const FACTION_COLORS := [
 # mild fuer Mobile. Die 4 Militaergebaeude decken die 7 Einheiten-Tiers
 # ab (M4 Teil 2): kaserne T1+2, schmiede T3+4, reiterei T5+6, zitadelle T7.
 const BUILDINGS := [
-	{"id": "kaserne",  "name": "Kaserne",  "cost": {"gold": 500, "wood": 5}, "effect": "Rekruten Tier 1-2"},
-	{"id": "spaeher",  "name": "Spaeher",  "cost": {"gold": 300, "wood": 2}, "effect": "+2 max Schritte/Tag"},
-	{"id": "markt",    "name": "Markt",    "cost": {"gold": 800, "wood": 5, "ore": 2}, "effect": "+200 Gold/Tag, Markt-Tausch"},
-	{"id": "schmiede", "name": "Schmiede", "cost": {"gold": 700, "ore": 5}, "effect": "Rekruten Tier 3-4", "requires": "kaserne"},
-	{"id": "reiterei", "name": "Reiterei", "cost": {"gold": 1000, "wood": 5, "ore": 5}, "effect": "Rekruten Tier 5-6", "requires": "schmiede"},
-	{"id": "wachturm", "name": "Wachturm", "cost": {"gold": 400, "ore": 5}, "effect": "+1 Kampfkraft (dauerhaft)"},
-	{"id": "kapelle",  "name": "Kapelle",  "cost": {"gold": 500, "wood": 2, "ore": 2, "crystal": 1}, "effect": "+10 XP/Tag, +1 Glueck im Kampf"},
-	{"id": "mauer",    "name": "Stadtmauer", "cost": {"gold": 1200, "ore": 10, "wood": 5}, "effect": "Belagerung: +2 Verteidigung, Pfeilturm, Angreifer braucht Bresche"},
-	{"id": "zitadelle", "name": "Zitadelle", "cost": {"gold": 2500, "wood": 10, "ore": 10, "crystal": 1}, "effect": "Rekruten Tier 7", "requires": ["reiterei", "mauer"]},
+	{"id": "kaserne",  "name": "Kaserne",  "cost": {"gold": 500, "wood": 5}, "effect": "Rekruten Tier 1-2",
+		"info": "Hier wirbst du Einheiten der Stufen 1 und 2 an."},
+	{"id": "spaeher",  "name": "Spaeher",  "cost": {"gold": 300, "wood": 2}, "effect": "+2 max Schritte/Tag",
+		"info": "Alle deine Helden laufen jeden Tag 2 Felder weiter."},
+	{"id": "markt",    "name": "Markt",    "cost": {"gold": 800, "wood": 5, "ore": 2}, "effect": "+200 Gold/Tag, Markt-Tausch",
+		"info": "Bringt jeden Tag %d Gold. Ausserdem tauschst du hier Rohstoffe.", "info_args": [INCOME_MARKT]},
+	{"id": "schmiede", "name": "Schmiede", "cost": {"gold": 700, "ore": 5}, "effect": "Rekruten Tier 3-4", "requires": "kaserne",
+		"info": "Hier wirbst du Einheiten der Stufen 3 und 4 an."},
+	{"id": "reiterei", "name": "Reiterei", "cost": {"gold": 1000, "wood": 5, "ore": 5}, "effect": "Rekruten Tier 5-6", "requires": "schmiede",
+		"info": "Hier wirbst du Einheiten der Stufen 5 und 6 an."},
+	{"id": "wachturm", "name": "Wachturm", "cost": {"gold": 400, "ore": 5}, "effect": "+1 Kampfkraft (dauerhaft)",
+		"info": "Gibt deinen Helden dauerhaft +%d Kampfkraft. Steht hier auch eine Stadtmauer, schiesst ihr Pfeilturm staerker (+%d Schaden).", "info_args": [WACHTURM_COMBAT_BONUS, SIEGE_TOWER_WACHTURM_BONUS]},
+	{"id": "kapelle",  "name": "Kapelle",  "cost": {"gold": 500, "wood": 2, "ore": 2, "crystal": 1}, "effect": "+10 XP/Tag, +1 Glueck im Kampf",
+		"info": "Bringt dem aktiven Helden jeden Tag %d Erfahrung und gibt +%d Glueck im Kampf (hoechstens +%d).", "info_args": [KAPELLE_XP_PER_TURN, LUCK_PER_KAPELLE, LUCK_MAX]},
+	{"id": "mauer",    "name": "Stadtmauer", "cost": {"gold": 1200, "ore": 10, "wood": 5}, "effect": "Belagerung: +2 Verteidigung, Pfeilturm, Angreifer braucht Bresche",
+		"info": "Schuetzt die Stadt bei Belagerung: +2 Verteidigung, ein Pfeilturm schiesst mit, und Angreifer brauchen erst eine Bresche."},
+	{"id": "zitadelle", "name": "Zitadelle", "cost": {"gold": 2500, "wood": 10, "ore": 10, "crystal": 1}, "effect": "Rekruten Tier 7", "requires": ["reiterei", "mauer"],
+		"info": "Hier wirbst du die maechtigste Einheit deines Volkes an (Stufe 7)."},
 ]
 # Startvorrat (Spieler UND KI), damit Tag-1-Bauten nicht an fehlendem
 # Holz scheitern, bevor die erste Mine erobert ist.

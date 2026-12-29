@@ -107,8 +107,10 @@ func _init() -> void:
 	ok = _check(not zit.is_empty(), "Zitadelle-Plot existiert") and ok
 	if not zit.is_empty():
 		cs._handle_tap(zit["center"])
-		ok = _check(_got_build == "zitadelle",
-			"Tap Zitadelle -> build 'zitadelle' (war '%s')" % _got_build) and ok
+		ok = _check(cs._build_panel != null and cs._build_panel.visible
+			and _got_build == "", "Tap Zitadelle oeffnet das Baufenster, kauft nichts") and ok
+		ok = _check(cs._build_btn.disabled, "ohne Voraussetzung kein Bauen") and ok
+		cs._close_build_panel()
 	var zit_sub: String = cs._plot_subline(buildings[7], false, 1)
 	ok = _check(zit_sub.contains("Reiterei") and zit_sub.contains("Mauer"),
 		"Zitadelle-Subline nennt Reiterei+Mauer (war '%s')" % zit_sub) and ok
@@ -117,8 +119,11 @@ func _init() -> void:
 	var markt: Dictionary = _find(plots, "markt")
 	if not markt.is_empty():
 		cs._handle_tap(markt["center"])
+		cs.build_lock_ms = 0
+		ok = _check(not cs._build_btn.disabled, "Markt ist bezahlbar") and ok
+		cs._build_btn.pressed.emit()
 		ok = _check(_got_build == "markt",
-			"Tap Markt -> build 'markt' (war '%s')" % _got_build) and ok
+			"Tap Markt, dann Bauen -> build 'markt' (war '%s')" % _got_build) and ok
 
 	# 5) Treffer-Test ausserhalb aller Rauten -> nichts
 	_got_build = ""
