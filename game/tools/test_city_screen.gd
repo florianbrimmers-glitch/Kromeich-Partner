@@ -67,6 +67,10 @@ func _init() -> void:
 		"faction_colors": [Color.GREEN, Color.GOLD, Color.PURPLE, Color.RED],
 		"calendar": "T1 W1 M1 J1", "hero_here": true,
 	}
+	# Diese Suite prueft die 2D-Stadt (Rauten-Treffer, Bauplatz-Geometrie).
+	# Standard ist seit It. 83 die raeumliche - die prueft test_city3d.gd.
+	cs._toggle_view3d()
+	ok = _check(not cs._city3d_on, "Suite laeuft in der 2D-Ansicht") and ok
 	cs.open(ctx)
 
 	# 1) Layout geladen?

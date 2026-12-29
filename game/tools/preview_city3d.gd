@@ -46,6 +46,7 @@ func _init() -> void:
 		cs.set_anchors_preset(Control.PRESET_FULL_RECT)
 		root.add_child(cs)
 		await process_frame
+		cs.call("_toggle_view3d")   # zuerst 2D, 3D ist der Standard (It. 83)
 		# open(), nicht refresh(): _ready setzt `visible = false`, der
 		# Schirm wird erst beim Oeffnen sichtbar. Mit refresh() blieb das
 		# Bild einfach grau - und zwar ohne eine einzige Fehlermeldung.

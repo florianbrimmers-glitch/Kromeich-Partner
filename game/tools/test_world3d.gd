@@ -451,7 +451,6 @@ func _test_views_do_not_share_a_world() -> void:
 		"wallet": Wallet.new(), "own_city": true,
 	})
 	await process_frame
-	cs.call("_toggle_view3d")
 	await process_frame
 	await process_frame
 

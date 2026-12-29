@@ -50,7 +50,6 @@ func _init() -> void:
 		"wallet": Wallet.new(), "own_city": true,
 	})
 	await process_frame
-	cs.call("_toggle_view3d")
 	for i in range(4):
 		await process_frame
 	var e1: int = root.get_texture().get_image().save_png(

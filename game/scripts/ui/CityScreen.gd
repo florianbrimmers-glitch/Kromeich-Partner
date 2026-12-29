@@ -161,7 +161,7 @@ func _build_hud() -> void:
 	# oben (der reicht bis HUD_TOP = 250) - nicht auf der Buehne: ein Knopf
 	# ueber dem Hof frisst den Tipp auf einen Bauplatz.
 	_view3d_btn = Button.new()
-	_view3d_btn.text = "3D"
+	_view3d_btn.text = "2D" if _city3d_on else "3D"
 	_view3d_btn.add_theme_font_size_override("font_size", 26)
 	_view3d_btn.position = Vector2(40, 146)
 	_view3d_btn.custom_minimum_size = Vector2(130, 80)
@@ -233,6 +233,11 @@ func open(ctx: Dictionary) -> void:
 	if _layout.is_empty():
 		_load_layout()
 	_ctx = ctx
+	# Erst beim ersten Betreten einer Stadt aufbauen, nicht in _ready: der
+	# Schirm entsteht mit der Weltkarte, und das glb soll den Spielstart
+	# nicht verlaengern.
+	if _city3d_on and _city3d == null:
+		_build_city3d()
 	visible = true
 	_update_hud()
 	_refresh_trade_labels()
@@ -290,8 +295,9 @@ func _update_hud() -> void:
 
 # --- Raeumliche Ansicht (It. 56) ------------------------------------------
 #
-# ZWEITE ANSICHT, KEIN ERSATZ - wie Weltkarte (It. 53b) und Kampffeld
-# (It. 55). Sie sitzt als SubViewport auf der Buehnenflaeche und liest
+# STANDARD SEIT IT. 83 (Nutzer-Entscheidung); die 2D-Stadt bleibt als
+# Rueckfall hinter dem Knopf. Weltkarte (It. 53b) und Kampffeld (It. 55)
+# starten weiter in 2D. Sie sitzt als SubViewport auf der Buehnenflaeche und liest
 # dasselbe Modell ueber _city3d_ctx(); Bauregeln, Kosten und Anwerben sind
 # nicht beruehrt.
 
@@ -300,7 +306,7 @@ const City3D := preload("res://scripts/ui/CityView3D.gd")
 var _view3d_btn: Button
 var _city3d = null
 var _city3d_vp: SubViewport = null
-var _city3d_on: bool = false
+var _city3d_on: bool = true
 
 
 func _toggle_view3d() -> void:

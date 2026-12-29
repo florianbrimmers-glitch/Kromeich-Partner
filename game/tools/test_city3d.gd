@@ -25,6 +25,7 @@ const FAC_DIRS := ["waldvolk", "menschen", "totenreich", "orks"]
 
 var _fails: int = 0
 var _done: Array = []
+var _built: Array = []
 var _v = null
 
 
@@ -214,6 +215,8 @@ func _test_screen_integration() -> void:
 	var cs = CityScreen.new()
 	root.add_child(cs)
 	await process_frame
+	_check(cs.get("_city3d") == null,
+		"vor dem ersten Oeffnen ist nichts Raeumliches gebaut")
 	cs.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	cs.size = Vector2(DEVICE_W, DEVICE_H)
 	await process_frame
@@ -232,11 +235,11 @@ func _test_screen_integration() -> void:
 	})
 	await process_frame
 
-	_check(not bool(cs.get("_city3d_on")), "startet in der 2D-Ansicht")
-	cs.call("_toggle_view3d")
+	# Standard seit It. 83: OHNE Knopfdruck raeumlich.
 	await process_frame
-	await process_frame
-	_check(bool(cs.get("_city3d_on")), "Umschalter aktiviert die 3D-Ansicht")
+	_check(bool(cs.get("_city3d_on")), "startet in der 3D-Ansicht")
+	_check(String((cs.get("_view3d_btn") as Button).text) == "2D",
+		"der Knopf bietet beim Start 2D an")
 	var v = cs.get("_city3d")
 	_check(v != null and v.is_built(), "der Hof ist aufgebaut")
 
@@ -256,9 +259,34 @@ func _test_screen_integration() -> void:
 
 	_check_occlusion(v, cs.get("_plots") as Array)
 
+	# Der ganze Weg des Spielers: Tipp auf den Schirm -> Bau-Signal.
+	cs.build_requested.connect(func(bid: String) -> void: _built.append(bid))
+	var stage: Rect2 = cs._stage_rect()
+	var open_ids: Array = []
+	for p2 in (cs.get("_plots") as Array).duplicate():
+		if String(p2["id"]) in [String(ids[0]), String(ids[1])]:
+			continue
+		open_ids.append(String(p2["id"]))
+		cs._handle_tap(stage.position + v.project_point(
+			v.plot_anchor(float(p2["lx"]), float(p2["ly"]))))
+	_check(open_ids.size() == 7 and _built == open_ids,
+		"Tipp in 3D loest den Bau aus (%s vs %s)" % [str(_built), str(open_ids)])
+
+	# Geschlossen darf die Stadt nicht weiterrendern - sonst zahlt jeder
+	# Spieler auf der Weltkarte dauerhaft fuer einen unsichtbaren Schirm.
+	cs.visible = false
+	await process_frame
+	_check(cs._city3d_vp.render_target_update_mode == SubViewport.UPDATE_DISABLED,
+		"geschlossene Stadt rendert nicht weiter")
+	cs.visible = true
+	await process_frame
+
 	cs.call("_toggle_view3d")
 	await process_frame
-	_check(not bool(cs.get("_city3d_on")), "Umschalter fuehrt zurueck nach 2D")
+	_check(not bool(cs.get("_city3d_on")), "Umschalter fuehrt nach 2D")
+	cs.call("_toggle_view3d")
+	await process_frame
+	_check(bool(cs.get("_city3d_on")), "und wieder nach 3D")
 	cs.queue_free()
 	await process_frame
 	_done.append("_test_screen_integration")
