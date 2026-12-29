@@ -6655,9 +6655,13 @@ func _enemy_march(idx: int) -> Callable:
 			if np.x < 0 or np.x >= MAP_WIDTH or np.y < 0 or np.y >= MAP_HEIGHT:
 				continue
 			var t: int = int(tiles[np.y * MAP_WIDTH + np.x])
-			var step_cost: int = 1
-			if t == 1:
-				step_cost = 2
+			# DIESELBEN KOSTEN WIE DER SPIELER (It. 89). Hier standen noch 1
+			# und 2 aus der Zeit vor `Movement.UNIT`: die 40 Punkte waren
+			# mitskaliert, die Kosten nicht - ein KI-Held kam 35 Felder
+			# weit, der Spieler 10.
+			var step_cost: int = Move.step_cost(t)
+			if step_cost <= 0:
+				continue
 			if step_cost > eh.mp:
 				continue
 			if v < best_val:
@@ -7063,6 +7067,7 @@ func _on_ai_attack_result(result: Dictionary, ai_idx: int, next_idx: int) -> voi
 		_apply_casualties(result)
 		_update_labels()
 		_on_battle_defeat()
+		_resume_ai_after_defeat(next_idx)
 		return
 	# Sieg: Spieler nimmt Verluste hin, angreifende KI ist vernichtet.
 	_apply_casualties(result)
@@ -7072,6 +7077,15 @@ func _on_ai_attack_result(result: Dictionary, ai_idx: int, next_idx: int) -> voi
 	_update_labels()
 	# Restliche KIs noch abarbeiten, dann normale Rundenfinalisierung.
 	_advance_ai_phase(next_idx)
+
+
+# Ein gefallener Held ist seit M13b/It. 81 nicht mehr das Spielende - dann
+# MUSS die Runde weiterlaufen (It. 89). Vorher brach sie hier ab: die
+# uebrigen Gegner setzten aus, der Tag wurde nicht gezaehlt und nicht
+# gesichert, Einnahmen und Punkte hatte der Spieler aber schon.
+func _resume_ai_after_defeat(next_idx: int) -> void:
+	if not _game_lost:
+		_advance_ai_phase(next_idx)
 
 
 # Callback nach dem Verteidigungskampf um eine eigene Stadt.
@@ -7145,6 +7159,7 @@ func _on_city_defense_result(result: Dictionary, city_idx: int, ai_idx: int,
 			# GENAU der Held, der in der Stadt stand, ist gefallen - nicht
 			# zwangslaeufig der aktive (M13b).
 			_on_battle_defeat(def_hero_idx)
+			_resume_ai_after_defeat(next_idx)
 			return
 		_set_combat("Stadt verloren - Garnison gefallen")
 	_update_labels()

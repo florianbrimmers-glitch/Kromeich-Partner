@@ -31,6 +31,8 @@ func _init() -> void:
 	await _test_enemy_walks()
 	await _test_enemy_attack()
 	await _test_enemy_turns_equal()
+	await _test_enemy_pays_like_player()
+	await _test_day_ends_after_defeat()
 	for m in get_method_list():
 		var mn: String = String(m["name"])
 		if mn.begins_with("_test") and not _done.has(mn):
@@ -482,3 +484,64 @@ func _test_enemy_turns_equal() -> void:
 	_check(walks > 3, "Maersche wurden abgespielt (%d)" % walks)
 	_check(states[0] == states[1], "gleicher Spielstand nach zehn Tagen")
 	_done.append("_test_enemy_turns_equal")
+
+
+# Gegner zahlen dieselben Wegkosten wie der Spieler (It. 89). Vorher 1 statt
+# 4 je Feld: bis zu 35 Felder am Tag.
+func _test_enemy_pays_like_player() -> void:
+	print("== Gegner zahlen dieselben Wegkosten ==")
+	var longest: int = 0
+	var bad: Array = []
+	for sd in [1, 7, 42]:
+		var wm = await _make(sd)
+		wm.walk_step_sec = 0.0
+		for d in range(10):
+			for i in range(wm._enemies.size()):
+				wm._enemy_economy_for(i)
+				var eh = wm._enemies[i]["hero"]
+				var a: Callable = wm._enemy_march(i)
+				if eh == null:
+					continue
+				var cost: int = 0
+				for k in range(1, wm._enemy_trail.size()):
+					var c: Vector2i = wm._enemy_trail[k]
+					cost += Move.step_cost(int(wm._map["tiles"][c.y * 18 + c.x]))
+				longest = maxi(longest, wm._enemy_trail.size() - 1)
+				if cost > eh.max_mp:
+					bad.append([sd, d, i, cost, eh.max_mp])
+				if a.is_valid() and not wm._enemy_attacks:
+					a.call()
+			wm._turn_number += 1
+		wm.queue_free()
+		await process_frame
+	_check(bad.is_empty(), "kein Marsch ueber die Tagespunkte (%s)" % str(bad))
+	_check(longest >= 5, "sie kommen trotzdem voran (laengster Marsch %d)" % longest)
+	_done.append("_test_enemy_pays_like_player")
+
+
+# Faellt der Held bei einem Angriff und das Spiel geht weiter, muss der Tag
+# trotzdem enden (It. 89).
+func _test_day_ends_after_defeat() -> void:
+	print("== Niederlage gegen einen Angreifer beendet den Tag ==")
+	var wm = await _make()
+	_stage_enemy(wm, true)
+	wm._objects.clear()
+	wm._turn_number = 60
+	for k in wm._costs.keys():
+		if wm._city_at(k) < 0 and int(wm._costs[k]) == Move.UNIT:
+			wm._hero.position = k
+	var eh = wm._enemies[0]["hero"]
+	eh.army = {eh.army.keys()[0]: 5000}
+	wm._enemies[0]["fog"].fill(2)
+	wm.walk_step_sec = 0.0
+	wm._on_end_turn()
+	var o = _battle(wm)
+	_check(o != null, "der Angriff loest einen Kampf aus")
+	if o != null:
+		o.emit_signal("battle_finished", {"outcome": "defeat", "casualties": {}})
+	_check(not wm._game_lost, "mit eigener Stadt geht es weiter")
+	await process_frame
+	_check(wm._turn_number == 61, "und der Tag ist zu Ende (Tag %d)" % wm._turn_number)
+	wm.queue_free()
+	await process_frame
+	_done.append("_test_day_ends_after_defeat")
