@@ -394,6 +394,13 @@ const AI_RAID_SAFETY_PCT := 10
 const AI_GRACE_DAYS := 7
 const AI_PLAYER_HUNT_PCT := 50
 const AI_PLAYER_RAID_PCT := 30
+# Nachschub (It. 94): ab diesem Goldwert kaufbarer Truppen lohnt der KI ein
+# Heimweg.
+const AI_RESUPPLY_GOLD := 1000
+# So nah an der eigenen Stadt wird vor einem Gegner gewarnt (ein Tagesmarsch).
+const CITY_ALARM_RADIUS := 10
+# Das billigste Gebaeude (Spaeher).
+const AI_CHEAPEST_BUILDING := 300
 
 # Fraktionen. Bewusst generische Namen (nicht HoMM3-IP), passt zur
 # Plan-Phase 1 ("Waldvolk"/"Menschen"/"Totenreich"/"Orks").
@@ -637,6 +644,8 @@ var _no_city_since: int = -1
 # Fuer Step 1 wird genau eine KI angelegt (owner_id = OWNER_ENEMY = 1),
 # die Logik ist aber schon arrayfoermig - Schritt 3 aktiviert drei KIs.
 var _enemies: Array = []
+# Was der Spieler nach der Gegnerphase als Erstes wissen muss.
+var _turn_alarm: String = ""
 # Parallel zu _enemies: wo der SPIELER jede KI zuletzt gesichtet hat.
 # {pos: Vector2i, turn: int}. pos.x < 0 = nie gesehen.
 var _ai_seen_by_player: Array = []
@@ -1490,10 +1499,18 @@ func _recompute_fog_ai(idx: int) -> void:
 	for obj in _objects:
 		if int(obj.get("owner", OWNER_NEUTRAL)) == oid:
 			_fog_mark(arr, Vector2i(obj["pos"]), _object_sight(obj))
-	if _hero != null:
-		if _fog_get(arr, _hero.position) == FOG_VISIBLE:
-			e["player_last_seen_pos"] = _hero.position
-			e["player_last_seen_turn"] = _turn_number
+	# JEDER Held des Spielers zaehlt (It. 94), gemerkt wird der schwaechste:
+	# vorher sah die KI nur den gerade ausgewaehlten.
+	var weakest: Hero = null
+	for ph in _heroes:
+		var h: Hero = ph as Hero
+		if h != null and _fog_get(arr, h.position) == FOG_VISIBLE \
+				and (weakest == null or _threat_gold(h.army) < _threat_gold(weakest.army)):
+			weakest = h
+	if weakest != null:
+		e["player_last_seen_pos"] = weakest.position
+		e["player_last_seen_turn"] = _turn_number
+		e["player_last_seen_army"] = _threat_gold(weakest.army)
 	# Rivalisierende KI-Helden: wenn aktuell im Sichtfeld, deren Position
 	# und Runde merken. Target-Auswahl nutzt die Sichtungen genau wie
 	# beim Spieler-Helden - damit greifen sich KIs im Free-for-All auch
@@ -1569,7 +1586,7 @@ func _ai_ring_color(owner_id: int) -> Color:
 
 
 func _dijkstra(start: Vector2i, monsters_block: bool,
-		pathfinding_tier: int = 0) -> Dictionary:
+		pathfinding_tier: int = 0, walls: Dictionary = {}) -> Dictionary:
 	# Dijkstra inline: static-Calls auf class_name Pathfinder liefern
 	# im Android-Export leere Dicts zurueck (gleiches Problem wie bei
 	# MapGen). Also hier direkt gerechnet.
@@ -1622,6 +1639,8 @@ func _dijkstra(start: Vector2i, monsters_block: bool,
 			if not gates.is_empty() and gates.has(Vector2i(nx, ny)):
 				if not monsters_block or not _keys.has(String(gates[Vector2i(nx, ny)])):
 					continue
+			if walls.has(Vector2i(nx, ny)):
+				continue
 			var t: int = int(tiles[ny * MAP_WIDTH + nx])
 			# Kosten aus dem preload-Modul Movement: Cross-File-Aufrufe
 			# ueber class_name (MapGen.terrain_cost) koennen im
@@ -4190,6 +4209,20 @@ func _open_battle(opp_name: String, opp_army: int, allow_flee: bool, terrain_id:
 		else:
 			e_stacks = _build_enemy_stacks(opp_name, opp_army,
 				int(siege_ctx.get("faction", -1)))
+		# Steht auf einer Seite niemand, ist der Kampf vorbei, bevor er
+		# beginnt (It. 94). Der Kampf-Screen suchte sonst endlos nach dem
+		# naechsten Zug - ein Held, der alles in der Garnison gelassen hat,
+		# genuegte dafuer.
+		if p_stacks.is_empty() or e_stacks.is_empty():
+			var left: Dictionary = {}
+			for st in e_stacks:
+				Garrison.add(left, String(st["type"]), int(st["count"]))
+			overlay.emit_signal("battle_finished", {
+				"outcome": "defeat" if p_stacks.is_empty() else "victory",
+				"casualties": {}, "enemy_killed_hp": 0,
+				"player_remaining": siege_ctx.get("player_army", {}),
+				"enemy_remaining": left})
+			return
 		overlay.call("set_battle", {
 			"player_name": "Held",
 			"player_stacks": p_stacks,
@@ -4512,7 +4545,7 @@ func _on_enemy_hero_result(result: Dictionary, target: Vector2i, cost: int, targ
 	_hero.xp += ENEMY_DEFEAT_XP
 	var leveled: bool = _check_level_up()
 	if ai_idx >= 0 and ai_idx < _enemies.size():
-		_enemies[ai_idx]["hero"] = null
+		_ai_hero_falls(ai_idx)
 	_finish_move_to(target, cost)
 	# Stadt auf dem Zielfeld direkt einnehmen (Gegner-Held war der Verteidiger).
 	var claimed: bool = false
@@ -6736,8 +6769,8 @@ func _enemy_economy_for(idx: int) -> void:
 		return
 	var e: Dictionary = _enemies[idx]
 	var eh: Hero = e["hero"] as Hero
-	if eh == null:
-		return
+	# Ohne Held laeuft die Wirtschaft weiter, in die Schatzkammer (It. 94).
+	var purse: Wallet = eh.wallet if eh != null else _ai_treasury(e)
 	var oid: int = int(e["owner_id"])
 	var owned: int = 0
 	var markt: int = 0
@@ -6751,7 +6784,6 @@ func _enemy_economy_for(idx: int) -> void:
 			markt += 1
 		if bl.has("spaeher"):
 			spaeher += 1
-	eh.max_mp = ENEMY_BASE_MP + MP_BONUS_SPAEHER * spaeher
 	var e_mine_income: int = 0
 	for obj in _objects:
 		if int(obj["kind"]) == OBJECT_MINE and int(obj.get("owner", OWNER_NEUTRAL)) == oid:
@@ -6759,8 +6791,13 @@ func _enemy_economy_for(idx: int) -> void:
 			if eres == "gold":
 				e_mine_income += int(obj["gold"])
 			else:
-				eh.wallet.add(eres, int(obj["gold"]))
-	eh.gold += owned * CITY_INCOME + markt * INCOME_MARKT + e_mine_income
+				purse.add(eres, int(obj["gold"]))
+	purse.add("gold", owned * CITY_INCOME + markt * INCOME_MARKT + e_mine_income)
+	if eh == null:
+		eh = _ai_hire_hero(e)
+		if eh == null:
+			return
+	eh.max_mp = ENEMY_BASE_MP + MP_BONUS_SPAEHER * spaeher
 	# Symmetrie zum Spieler: Gebaeude bauen und Rekruten kaufen nur,
 	# wenn der KI-Held aktuell auf einer eigenen Stadt steht. Sonst
 	# waechst die Armee auf der Jagd durch Gratis-Einheiten und der
@@ -6816,11 +6853,12 @@ func _enemy_economy_for(idx: int) -> void:
 		# Rotation auf einem blockierten Slot stehen; seit T6/T7 Edel-
 		# Ressourcen kosten (die die KI mangels Markt-Tausch evtl. nie
 		# bekommt), waere das ein dauerhafter Rekrutierungs-Stopp.
-		var pfid: int = int(e.get("primary_faction", 1))
-		var f_order: Array = UnitType.recruitable_ids_for_faction(pfid)
+		# Truppen der STADT, wie beim Spieler (It. 94). Vorher kaufte die KI
+		# nur in Staedten der eigenen Fraktion - in jeder eroberten blieb
+		# sie mit voller Kasse sitzen.
+		var f_order: Array = UnitType.recruitable_ids_for_faction(
+			int(current_city["faction"]))
 		if f_order.is_empty():
-			continue
-		if int(current_city["faction"]) != pfid:
 			continue
 		var ri: int = int(e["recruit_idx"])
 		var bl_here: Array = current_city["buildings"]
@@ -6844,6 +6882,95 @@ func _enemy_economy_for(idx: int) -> void:
 			e["recruit_idx"] = (slot + 1) % f_order.size()
 			spent = true
 			break
+
+
+# Schatzkammer einer KI ohne Held. Fehlt sie (alter Spielstand), ist sie leer.
+func _ai_treasury(e: Dictionary) -> Wallet:
+	if not (e.get("treasury") is Wallet):
+		e["treasury"] = Wallet.new()
+	return e["treasury"] as Wallet
+
+
+# Ein KI-Held faellt. Sein Geld bleibt der KI, wie beim Spieler, dessen
+# Beutel auch keinem Helden gehoert.
+func _ai_hero_falls(idx: int) -> void:
+	if idx < 0 or idx >= _enemies.size():
+		return
+	var e: Dictionary = _enemies[idx]
+	var eh: Hero = e["hero"] as Hero
+	if eh != null:
+		e["treasury"] = eh.wallet
+	e["hero"] = null
+
+
+# Neuer Held nach einem Verlust, zu den Preisen des Spielers (It. 94). Vorher
+# war eine KI mit dem ersten verlorenen Kampf fuer den Rest der Partie tot -
+# oft schon in Woche 1. Ohne Stadt oder Geld: null.
+func _ai_hire_hero(e: Dictionary) -> Hero:
+	var purse: Wallet = _ai_treasury(e)
+	if not purse.can_afford(HERO_HIRE_COST):
+		return null
+	for c in _cities:
+		var p: Vector2i = Vector2i(c["pos"])
+		if int(c["owner"]) != int(e["owner_id"]) or _hero_index_at(p) >= 0:
+			continue
+		var taken: bool = false
+		for oe in _enemies:
+			var oh: Hero = oe["hero"] as Hero
+			if oh != null and oh.position == p:
+				taken = true
+		if taken:
+			continue
+		purse.pay(HERO_HIRE_COST)
+		var h := Hero.new(p, ENEMY_BASE_MP)
+		h.wallet = purse
+		h.add_units(UnitType.starter_id_for_faction(int(c["faction"])), HERO_HIRE_UNITS)
+		e["hero"] = h
+		e["treasury"] = null
+		return h
+	return null
+
+
+# Goldwert der Truppen, die dieser Held hier und jetzt kaufen koennte.
+func _ai_supply(city: Dictionary, eh: Hero) -> int:
+	var worth: int = 0
+	var pools: Dictionary = city.get("pools", {}) as Dictionary
+	for uid in pools.keys():
+		var u: String = String(uid)
+		if int(pools[uid]) > 0 and eh.can_add_unit(u) \
+				and eh.wallet.can_afford(UnitType.cost_dict_of(u)):
+			worth += UnitType.cost_of(u) * int(pools[uid])
+	return mini(worth, int(eh.gold))
+
+
+# Felder, an denen dieser KI-Held nicht vorbeikommt: zu starke Passwaechter
+# und Helden, gegen die er verloere (It. 94). Vorher kannte nur der einzelne
+# Schritt diese Grenzen, die Zielwahl nicht: die KI peilte etwas HINTER dem
+# Waechter an und stand dann bis zum Ende der Partie davor, oder lief in
+# einen staerkeren Rivalen hinein.
+func _ai_walls(idx: int) -> Dictionary:
+	var out: Dictionary = {}
+	var eh: Hero = _enemies[idx]["hero"] as Hero
+	var army: int = eh.total_count() * 100
+	# Gegen den Spieler zaehlt der GOLDWERT, gegen Rivalen und Wachen die
+	# Kopfzahl: so werden die Kaempfe jeweils auch entschieden. Mit Koepfen
+	# schreckten 56 Goblins mehr ab als zehn Oger.
+	var worth: int = _threat_gold(eh.army) * 100
+	for m in _monsters:
+		if bool((m as Dictionary).get("pass_guard", false)) \
+				and army < _monster_count(m) * (100 + AI_RAID_SAFETY_PCT):
+			out[Vector2i(m["pos"])] = true
+	for oi in range(_enemies.size()):
+		var oh: Hero = _enemies[oi]["hero"] as Hero
+		if oi != idx and oh != null \
+				and army < oh.total_count() * (100 + AI_HUNT_SAFETY_PCT):
+			out[oh.position] = true
+	for ph in _heroes:
+		var h: Hero = ph as Hero
+		if h != null and (_turn_number < AI_GRACE_DAYS
+				or worth < _threat_gold(h.army) * (100 + AI_PLAYER_HUNT_PCT)):
+			out[h.position] = true
+	return out
 
 
 func _enemy_march(idx: int) -> Callable:
@@ -6876,7 +7003,8 @@ func _enemy_march(idx: int) -> Callable:
 	pls_pos = e["player_last_seen_pos"]
 	pls_turn = int(e["player_last_seen_turn"])
 	_enemy_trail = [eh.position]
-	var ecosts: Dictionary = _dijkstra(eh.position, false)
+	var walls: Dictionary = _ai_walls(idx)
+	var ecosts: Dictionary = _dijkstra(eh.position, false, 0, walls)
 	# Ziel-Auswahl: naechste nicht-eigene Stadt, fremde/neutrale Goldmine
 	# oder Schatzkiste - aber nur, wenn die KI das Feld schonmal gesehen
 	# hat (Fog-Symmetrie). Spieler-Held-Ziel ist moeglich, solange die
@@ -6902,12 +7030,20 @@ func _enemy_march(idx: int) -> Callable:
 			continue
 		if not ecosts.has(cp):
 			continue
-		var garrison_c: int = Garrison.total(_cities[i].get("garrison_army", {}))
+		var gar_i: Dictionary = _cities[i].get("garrison_army", {}) as Dictionary
+		var garrison_c: int = Garrison.total(gar_i)
+		var mine: int = army
+		if vs_player:
+			mine = _threat_gold(eh.army)
+			garrison_c = _threat_gold(gar_i)
+			var in_city: int = _hero_index_at(cp)
+			if in_city >= 0:
+				garrison_c += _threat_gold((_heroes[in_city] as Hero).army)
 		# Safety-Margin: KI greift nicht mit knapper Armee an, sondern
 		# braucht AI_RAID_SAFETY_PCT Prozent mehr. Verhindert 1:1-Pyrrhus-
 		# Eroberungen, bei denen die KI nach Sieg handlungsunfaehig ist.
 		var raid_pct: int = AI_PLAYER_RAID_PCT if vs_player else AI_RAID_SAFETY_PCT
-		if garrison_c > 0 and army * 100 < garrison_c * (100 + raid_pct):
+		if garrison_c > 0 and mine * 100 < garrison_c * (100 + raid_pct):
 			continue
 		var c: int = int(ecosts[cp])
 		if target_cost < 0 or c < target_cost:
@@ -6949,7 +7085,9 @@ func _enemy_march(idx: int) -> Callable:
 	var hunt_candidates: Array = []
 	if _hero != null and pls_pos.x >= 0 and (_turn_number - pls_turn) < FOG_ROT_TURNS \
 			and not grace:
-		hunt_candidates.append({"pos": pls_pos, "strength": _hero.total_count(),
+		hunt_candidates.append({"pos": pls_pos,
+			"mine": _threat_gold(eh.army),
+			"strength": int(e.get("player_last_seen_army", _threat_gold(_hero.army))),
 			"pct": AI_PLAYER_HUNT_PCT})
 	var rs_hunt: Dictionary = e.get("rivals_seen", {})
 	for rid_key in rs_hunt.keys():
@@ -6971,7 +7109,8 @@ func _enemy_march(idx: int) -> Callable:
 		var hstr: int = int(hc_entry["strength"])
 		if not ecosts.has(hp):
 			continue
-		if army * 100 < hstr * (100 + int(hc_entry.get("pct", AI_HUNT_SAFETY_PCT))):
+		if int(hc_entry.get("mine", army)) * 100 \
+				< hstr * (100 + int(hc_entry.get("pct", AI_HUNT_SAFETY_PCT))):
 			continue
 		var hc: int = int(ecosts[hp])
 		if target_cost < 0 or hc <= target_cost:
@@ -6979,44 +7118,50 @@ func _enemy_march(idx: int) -> Callable:
 			target_idx = -1
 			target_cost = hc
 			target_pos = hp
-	# Heimweg: wenn die KI genug Gold fuer eine billige Ausgabe hat, aber
-	# nicht auf einer eigenen Stadt steht, ist die naechste eigene Stadt ein
-	# valides Ziel. Grund: _enemy_economy_for gibt nur aus, wenn der Held
-	# auf einer eigenen Stadt steht (gleiche Regel wie beim Spieler). Ohne
-	# diesen Anker wuerde sich Gold endlos stapeln. Hero-Jagd hat Vorrang,
-	# sonst gewinnt das naeher gelegene Ziel (home vs. Loot).
-	var cheapest_spend: int = 300 # Spaeher ist das billigste Gebaeude
-	var pfid_home: int = int(e.get("primary_faction", 1))
-	for uid in UnitType.ids_for_faction(pfid_home):
-		var uc: int = UnitType.cost_of(uid)
-		if uc < cheapest_spend:
-			cheapest_spend = uc
-	if eh.gold >= cheapest_spend and target_kind != "hero":
-		var on_own_city: bool = false
+	var on_attack: bool = false
+	# Steht der gejagte Held in seiner Stadt, ist das eine Belagerung.
+	if target_kind == "hero":
+		var hc_i: int = _city_at(target_pos)
+		if hc_i >= 0 and int(_cities[hc_i]["owner"]) == OWNER_HERO:
+			on_attack = true
+			target_kind = "city"
+			target_idx = hc_i
+	# Heimweg: gekauft und gebaut wird nur in einer eigenen Stadt (gleiche
+	# Regel wie beim Spieler), also muss die KI regelmaessig hin. Vorrang hat
+	# eine Stadt mit lohnendem NACHSCHUB (It. 94); vorher zaehlte jede eigene
+	# Stadt als Zuhause, und wer in einer ohne Truppen stand, blieb dort.
+	# Lohnt nirgends der Nachschub, gilt fuers Bauen weiter die naechste.
+	if target_kind != "hero" and not on_attack:
+		var here: int = _city_at(eh.position)
+		var at_home: bool = here >= 0 and int(_cities[here]["owner"]) == oid
+		var home_i: int = -1
+		var home_cost: int = -1
+		var home_supply: int = 0
+		var build_i: int = -1
+		var build_cost: int = -1
 		for i in range(_cities.size()):
-			if int(_cities[i]["owner"]) == oid and Vector2i(_cities[i]["pos"]) == eh.position:
-				on_own_city = true
-				break
-		if not on_own_city:
-			var best_home_i: int = -1
-			var best_home_cost: int = -1
-			var best_home_pos: Vector2i = eh.position
-			for i in range(_cities.size()):
-				if int(_cities[i]["owner"]) != oid:
-					continue
-				var cp2: Vector2i = _cities[i]["pos"]
-				if not ecosts.has(cp2):
-					continue
-				var cc: int = int(ecosts[cp2])
-				if best_home_cost < 0 or cc < best_home_cost:
-					best_home_i = i
-					best_home_cost = cc
-					best_home_pos = cp2
-			if best_home_i >= 0 and (target_cost < 0 or best_home_cost < target_cost):
-				target_kind = "home"
-				target_idx = best_home_i
-				target_cost = best_home_cost
-				target_pos = best_home_pos
+			var cp2: Vector2i = _cities[i]["pos"]
+			if int(_cities[i]["owner"]) != oid or i == here or not ecosts.has(cp2):
+				continue
+			var cc: int = int(ecosts[cp2])
+			var supply: int = _ai_supply(_cities[i], eh)
+			if supply >= AI_RESUPPLY_GOLD and (home_cost < 0 or cc < home_cost):
+				home_i = i
+				home_cost = cc
+				home_supply = supply
+			if build_cost < 0 or cc < build_cost:
+				build_i = i
+				build_cost = cc
+		# Verdoppelt der Einkauf die Armee, geht er vor jede Beute.
+		var urgent: bool = home_i >= 0 and home_supply >= _threat_gold(eh.army)
+		if home_i < 0 and not at_home and eh.gold >= AI_CHEAPEST_BUILDING:
+			home_i = build_i
+			home_cost = build_cost
+		if home_i >= 0 and (urgent or target_cost < 0 or home_cost < target_cost):
+			target_kind = "home"
+			target_idx = home_i
+			target_cost = home_cost
+			target_pos = _cities[home_i]["pos"]
 	# Defensives Override: jede eigene Stadt in Manhattan-Reichweite
 	# AI_THREAT_RADIUS eines aktuell sichtbaren feindlichen Helden
 	# (Spieler oder rivalisierende KI) zaehlt als bedroht. Reagiert die
@@ -7087,7 +7232,7 @@ func _enemy_march(idx: int) -> Callable:
 		return Callable()
 	# Zweite Dijkstra vom Ziel aus, um Schritt-fuer-Schritt den Gradienten
 	# absteigen zu koennen. Einfacher als Pfad-Rekonstruktion.
-	var tcosts: Dictionary = _dijkstra(target_pos, false)
+	var tcosts: Dictionary = _dijkstra(target_pos, false, 0, walls)
 	if not tcosts.has(eh.position):
 		return Callable()
 	var tiles: Array = _map["tiles"]
@@ -7149,13 +7294,18 @@ func _enemy_march(idx: int) -> Callable:
 		# Spieler selbst ausspielt. Wir suspendieren die KI-Phase bis
 		# zum Callback (return false -> _advance_ai_phase legt eine
 		# Pause ein und wird von _on_ai_attack_result fortgesetzt).
-		if _hero != null and best_next == _hero.position:
+		# JEDER Held des Spielers, nicht nur der ausgewaehlte (It. 94) - durch
+		# die anderen lief die KI bisher hindurch. Steht er in der Stadt, die
+		# das Ziel ist, wird es eine Belagerung (_enemy_arrive).
+		var met: int = _hero_index_at(best_next)
+		if met >= 0 and not (target_kind == "city" and best_next == target_pos):
 			var battle_terrain: int = int(tiles[best_next.y * MAP_WIDTH + best_next.x])
 			var ai_total: int = eh.total_count()
 			var next_idx: int = idx + 1
 			# allow_flee=true seit It. 42 - DER Kampf, der vorher Pflicht war.
 			_enemy_attacks = true
 			return func() -> bool:
+				_active_hero = met
 				_open_battle("Gegner-Held", ai_total, true, battle_terrain, func(r: Dictionary) -> void:
 					_on_ai_attack_result(r, idx, next_idx)
 				)
@@ -7180,13 +7330,13 @@ func _enemy_march(idx: int) -> Callable:
 			var def_total: int = other_hero.total_count()
 			if att_total > def_total:
 				eh.apply_proportional_losses(def_total)
-				_enemies[other_idx]["hero"] = null
+				_ai_hero_falls(other_idx)
 				eh.position = best_next
 				_enemy_trail.append(best_next)
 				eh.mp -= best_step
 			else:
 				other_hero.apply_proportional_losses(att_total)
-				e["hero"] = null
+				_ai_hero_falls(idx)
 				return Callable()
 			continue
 		eh.position = best_next
@@ -7197,7 +7347,8 @@ func _enemy_march(idx: int) -> Callable:
 	if target_kind == "city":
 		var tcity: Dictionary = _cities[target_idx]
 		_enemy_attacks = int(tcity.get("owner", OWNER_NEUTRAL)) == OWNER_HERO \
-			and not Garrison.is_empty(tcity.get("garrison_army", {}) as Dictionary)
+			and (not Garrison.is_empty(tcity.get("garrison_army", {}) as Dictionary)
+				or _hero_index_at(target_pos) >= 0)
 	return _enemy_arrive.bind(idx, target_kind, target_idx, target_pos)
 
 
@@ -7224,7 +7375,7 @@ func _enemy_arrive(idx: int, target_kind: String, target_idx: int,
 			# return false suspendiert die KI-Phase, der Callback setzt
 			# sie fort.
 			if int(tc.get("owner", OWNER_NEUTRAL)) == OWNER_HERO \
-					and not Garrison.is_empty(gar):
+					and (not Garrison.is_empty(gar) or _hero_index_at(target_pos) >= 0):
 				var terr_def: int = int(tiles[target_pos.y * MAP_WIDTH + target_pos.x])
 				var sctx_def: Dictionary = _siege_ctx_for(tc)
 				# Verteidiger = Garnison, plus Held wenn er in der Stadt steht.
@@ -7261,6 +7412,9 @@ func _enemy_arrive(idx: int, target_kind: String, target_idx: int,
 				if eh.total_count() < garrison:
 					return true
 				eh.apply_proportional_losses(garrison)
+			if int(tc.get("owner", OWNER_NEUTRAL)) == OWNER_HERO:
+				_turn_alarm = "Stadt %s verloren - sie stand ohne Wache da!" \
+					% FACTION_NAMES[int(tc["faction"])]
 			tc["owner"] = oid
 			tc["garrison_army"] = {}
 		elif target_kind == "mine":
@@ -7454,6 +7608,28 @@ func _advance_ai_phase(start_idx: int) -> void:
 	_finalize_turn()
 
 
+# Steht ein SICHTBARER Gegner nahe an einer eigenen Stadt, die ihm nicht
+# standhielte? Dann soll der Spieler es wissen, bevor sie faellt.
+func _city_warning() -> String:
+	for c in _cities:
+		if int(c["owner"]) != OWNER_HERO:
+			continue
+		var p: Vector2i = Vector2i(c["pos"])
+		var own: int = _threat_gold(c.get("garrison_army", {}) as Dictionary)
+		var hi: int = _hero_index_at(p)
+		if hi >= 0:
+			own += _threat_gold((_heroes[hi] as Hero).army)
+		for e in _enemies:
+			var eh: Hero = e["hero"] as Hero
+			if eh == null or _fog_get(_fog_player, eh.position) != FOG_VISIBLE:
+				continue
+			var d: Vector2i = (eh.position - p).abs()
+			if d.x + d.y <= CITY_ALARM_RADIUS and own < _threat_gold(eh.army):
+				return "Gegner vor deiner Stadt %s - die Wache ist zu schwach!" \
+					% FACTION_NAMES[int(c["faction"])]
+	return ""
+
+
 func _enemy_landed(arrive: Callable, ai_idx: int) -> void:
 	if arrive.is_valid() and not bool(arrive.call()):
 		return
@@ -7500,6 +7676,12 @@ func _finalize_turn() -> void:
 		# Karte - hier zaehlt die EINNAHME.
 		_set_status("Tageseinnahme: %s" % _gain_text(_turn_income, _turn_xp_gain)
 			if _turn_income > 0 or _turn_xp_gain > 0 else "Keine Tageseinnahme")
+	# Verlust oder Gefahr geht vor jede andere Nachricht (It. 94).
+	if _turn_alarm == "":
+		_turn_alarm = _city_warning()
+	if _turn_alarm != "":
+		_set_combat(_turn_alarm)
+	_turn_alarm = ""
 	_check_defeat()
 	# Nach der kompletten KI-Phase pruefen, ob die KIs sich gegenseitig
 	# ausradiert haben und der Spieler dadurch schon gewonnen hat. Ohne
@@ -7535,7 +7717,7 @@ func _on_ai_attack_result(result: Dictionary, ai_idx: int, next_idx: int) -> voi
 	# Sieg: Spieler nimmt Verluste hin, angreifende KI ist vernichtet.
 	_apply_casualties(result)
 	if ai_idx >= 0 and ai_idx < _enemies.size():
-		_enemies[ai_idx]["hero"] = null
+		_ai_hero_falls(ai_idx)
 	_set_combat("Gegner-Held hat dich angegriffen und verloren")
 	_update_labels()
 	# Restliche KIs noch abarbeiten, dann normale Rundenfinalisierung.
@@ -7597,7 +7779,7 @@ func _on_city_defense_result(result: Dictionary, city_idx: int, ai_idx: int,
 			var att_left: Dictionary = SaveCodec.int_dict(result.get("enemy_remaining", {}))
 			var ah: Hero = _enemies[ai_idx]["hero"] as Hero
 			if ah == null or Garrison.is_empty(att_left):
-				_enemies[ai_idx]["hero"] = null
+				_ai_hero_falls(ai_idx)
 			else:
 				ah.army = att_left
 		_set_combat("Stadt verteidigt! Garnison: %s" % Garrison.summary(left))
@@ -7614,7 +7796,7 @@ func _on_city_defense_result(result: Dictionary, city_idx: int, ai_idx: int,
 				var left_att: Dictionary = SaveCodec.int_dict(
 					result.get("enemy_remaining", {}))
 				if Garrison.is_empty(left_att):
-					_enemies[ai_idx]["hero"] = null
+					_ai_hero_falls(ai_idx)
 				else:
 					att.army = left_att
 		if hero_joined:
@@ -7709,6 +7891,8 @@ func _capture_state() -> Dictionary:
 			"fog": (e["fog"] as Array).duplicate(),
 			"player_last_seen_pos": SaveCodec.v2i(e["player_last_seen_pos"]),
 			"player_last_seen_turn": int(e["player_last_seen_turn"]),
+			"player_last_seen_army": int(e.get("player_last_seen_army", 0)),
+			"treasury": _ai_treasury(e).to_dict() if eh == null else {},
 			"rivals_seen": rivals_out,
 		})
 	var seen_out: Array = []
@@ -7816,6 +8000,8 @@ func _restore_state(d: Dictionary) -> bool:
 			"fog": SaveCodec.int_array(e.get("fog", [])),
 			"player_last_seen_pos": SaveCodec.to_v2i(e.get("player_last_seen_pos")),
 			"player_last_seen_turn": int(e.get("player_last_seen_turn", -1)),
+			"player_last_seen_army": int(e.get("player_last_seen_army", 0)),
+			"treasury": Wallet.from_dict(e.get("treasury", {})),
 			"rivals_seen": rivals_in,
 		})
 	_ai_seen_by_player.clear()

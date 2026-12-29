@@ -36,14 +36,18 @@ const MAX_BATTLE_STEPS := 400
 # gemessen ueber acht Seeds: vorher 1 Sieg / 0 Niederlagen, nachher
 # 1 Sieg / 3 Niederlagen - die KI ist zielstrebiger geworden, der
 # Test-Spieler nicht. 4711 gewinnt der Test-Spieler nicht mehr, 42 schon.
-const SEEDS := [42, 90210]
+#
+# It. 94: auf [2, 1]. Gegner stecken nicht mehr fest und kommen nach einer
+# Niederlage wieder; der Test-Spieler kauft dafuer richtig ein. 2 gewinnt er,
+# auf 1 wird er mehrfach angegriffen.
+const SEEDS := [2, 1]
 
 # Ein DRITTER Durchgang mit eingeschalteter raeumlicher Ansicht (It. 60).
 # Er beweist, was kein Standbild beweisen kann: dass sich das Spiel in 3D
 # auch spielen laesst - Tipp auf ein Feld, Kampf, Rueckkehr zur Karte.
 # Derselbe Seed wie der erste Durchgang, damit ein Unterschied im Ergebnis
 # nur an der Ansicht liegen kann.
-const SEED_3D := 42
+const SEED_3D := 2
 
 var _fails: int = 0
 var _done: Array = []
@@ -126,6 +130,9 @@ func _test_totals() -> void:
 	# Kaempfe, weil die Karte aussichtslose Kaempfe als machbar anzeigte.
 	_check(_tot_wins > 0, "Kaempfe sind gewinnbar (%d von %d gewonnen)"
 		% [_tot_wins, _tot_battles])
+	# Gegner, die nie angreifen, sind Kulisse (Rueckmeldung zu It. 93: "gar
+	# nicht angegriffen" bis Tag 14).
+	_check(_tot_ai > 0, "die Gegner greifen von sich aus an (%d Mal)" % _tot_ai)
 	_check(_tot_xp > 0, "der Held hat XP verdient (%d)" % _tot_xp)
 	# DIE END-ZU-ENDE-EIGENSCHAFT: das Spiel ist GEWINNBAR, und zwar ueber
 	# die echte Kette - erobern, KI-Helden schlagen, Siegprüfung am
@@ -355,8 +362,14 @@ func _manage_city(wm) -> void:
 	var city: Dictionary = (wm.get("_cities") as Array)[idx]
 	var pools: Dictionary = city.get("pools", {}) as Dictionary
 	for uid in pools.keys():
-		if int(pools[uid]) > 0:
+		# ALLES kaufen, was Gold und Nachwuchs hergeben, wie ein Mensch. Bis
+		# It. 94 kaufte der Test-Spieler EINE Einheit je Sorte und Besuch -
+		# gegen Gegner, die nicht mehr feststecken, war das kein Spieler.
+		for k in range(int(pools[uid])):
+			var had: int = int(pools[uid])
 			wm.call("_recruit_unit", idx, String(uid))
+			if int(pools[uid]) == had:
+				break
 	# Held anwerben, wenn Gold und Platz da sind (M13b). Damit laeuft der
 	# Mehr-Helden-Pfad durch die ECHTE Zugkette - test_multi_hero prueft
 	# ihn nur isoliert. _on_hire_hero liest die Stadt aus _selected_city,

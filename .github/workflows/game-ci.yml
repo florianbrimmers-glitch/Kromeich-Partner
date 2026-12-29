@@ -97,6 +97,11 @@ jobs:
           ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \
             --headless --path game/ --script tools/test_ai_smoke.gd
 
+      - name: KI-Zug-Tests (Passwaechter, Nachschub, neuer Held)
+        run: |
+          ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \
+            --headless --path game/ --script tools/test_ai_moves.gd
+
       - name: Belagerungs-Tests (Mauer, Katapult, Turm)
         run: |
           ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \
