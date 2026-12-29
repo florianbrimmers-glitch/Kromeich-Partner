@@ -53,9 +53,10 @@ static func sections(n: Dictionary) -> Array:
 			"Neutrale Städte und Minen musst du dafür nicht einnehmen.",
 		])],
 		["Bewegung", "\n".join([
-			"Ein Feld antippen: der Held läuft hin, wenn seine",
-			"Bewegungspunkte reichen. Der helle Rand zeigt, wie weit er",
-			"heute kommt.",
+			"Ein Feld antippen: eine Linie zeigt den Weg und was er",
+			"kostet. Nochmal antippen: der Held läuft los. Grün schafft",
+			"er heute, Rot erst an den nächsten Tagen - dann läuft er so",
+			"weit er kommt, und das Ziel bleibt gemerkt.",
 			"Wald, Sand und Sumpf kosten mehr als Wiese; Wasser und Berge",
 			"sind unpassierbar. Der Skill Wegfindung senkt den Aufschlag.",
 			"Zwei Gebirgsriegel teilen die Karte. Über jeden führen zwei",

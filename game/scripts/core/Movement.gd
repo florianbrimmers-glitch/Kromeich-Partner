@@ -100,3 +100,23 @@ static func path_from_costs(costs: Dictionary, start: Vector2i, target: Vector2i
 		out.append(cur)
 	out.reverse()
 	return out
+
+
+# An welchem Tag wird welches Feld des Weges erreicht? 0 = heute (It. 90).
+# Gleiche Regel wie beim Laufen: reicht der Rest nicht fuer das naechste
+# Feld, ist der Tag zu Ende und der Rest verfaellt.
+static func days_along(path: Array, tiles: Array, width: int,
+		pathfinding_tier: int, mp: int, max_mp: int) -> Array:
+	var out: Array = []
+	var day: int = 0
+	var left: int = mp
+	for i in range(path.size()):
+		if i > 0:
+			var c: Vector2i = path[i]
+			var step: int = step_cost(int(tiles[c.y * width + c.x]), pathfinding_tier)
+			if step > left:
+				day += 1
+				left = maxi(max_mp, step)
+			left -= step
+		out.append(day)
+	return out

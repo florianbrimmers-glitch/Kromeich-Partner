@@ -37,6 +37,7 @@ func _init() -> void:
 	var scene := load("res://scenes/WorldMap.tscn") as PackedScene
 	_wm = scene.instantiate()
 	_wm.set("walk_step_sec", 0.0)
+	_wm.set("plan_first", false)
 	root.add_child(_wm)
 	await process_frame
 	_wm.call("_start", 4711, 1)
@@ -188,6 +189,7 @@ func _test_switch_by_tap() -> void:
 
 	# Tap-Position aus Feldkoordinate: dieselbe Rechnung wie im Screen.
 	_wm.set("walk_step_sec", 0.0)
+	_wm.set("plan_first", false)
 	var pos: Vector2 = _wm.call("_pixel_of_tile", b_pos)
 	_wm.call("_handle_tap", pos)
 	_check(int(_wm.get("_active_hero")) == 1,
@@ -659,6 +661,7 @@ func _test_exchange() -> void:
 # Tap auf ein Kartenfeld, wie es der Spieler macht.
 func _tap_tile(cell: Vector2i) -> void:
 	_wm.set("walk_step_sec", 0.0)
+	_wm.set("plan_first", false)
 	_wm.call("_handle_tap", _wm.call("_pixel_of_tile", cell))
 
 

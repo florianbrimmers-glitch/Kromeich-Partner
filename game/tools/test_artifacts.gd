@@ -360,6 +360,7 @@ func _test_pickup_by_tap() -> void:
 
 	# Tap wie ein Spieler.
 	wm.set("walk_step_sec", 0.0)
+	wm.set("plan_first", false)
 	var cell: Vector2i = Vector2i(chest["pos"])
 	wm.call("_handle_tap", wm.call("_pixel_of_tile", cell))
 	await process_frame
@@ -440,6 +441,7 @@ func _test_review_findings() -> void:
 	# Waehrend die Entscheidung offen ist, erreicht KEIN Tap die Karte.
 	var pos_before: Vector2i = h.position
 	wm.set("walk_step_sec", 0.0)
+	wm.set("plan_first", false)
 	wm.call("_handle_tap",
 		wm.call("_pixel_of_tile", pos_before + Vector2i(1, 0)))
 	_check(h.position == pos_before, "offenes Panel sperrt die Karte")

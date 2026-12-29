@@ -33,6 +33,9 @@ func _init() -> void:
 	await _test_enemy_turns_equal()
 	await _test_enemy_pays_like_player()
 	await _test_day_ends_after_defeat()
+	_test_days_rule()
+	await _test_plan()
+	await _test_plan_far()
 	for m in get_method_list():
 		var mn: String = String(m["name"])
 		if mn.begins_with("_test") and not _done.has(mn):
@@ -43,6 +46,7 @@ func _init() -> void:
 
 func _make(seed_value: int = 4711):
 	var wm = (load("res://scenes/WorldMap.tscn") as PackedScene).instantiate()
+	wm.plan_first = false
 	root.add_child(wm)
 	await process_frame
 	wm.call("_start", seed_value, 1)
@@ -545,3 +549,114 @@ func _test_day_ends_after_defeat() -> void:
 	wm.queue_free()
 	await process_frame
 	_done.append("_test_day_ends_after_defeat")
+
+
+func _test_days_rule() -> void:
+	print("== Tage entlang des Weges ==")
+	var u: int = Move.UNIT
+	# Gras, Gras, Wald, Gras, Gras
+	var tiles: Array = [0, 0, 1, 0, 0]
+	var path: Array = []
+	for x in range(5):
+		path.append(Vector2i(x, 0))
+	_check(Move.days_along(path, tiles, 5, 0, 5 * u, 5 * u) == [0, 0, 0, 0, 0], "alles heute")
+	_check(Move.days_along(path, tiles, 5, 0, 2 * u, 3 * u) == [0, 0, 1, 1, 2],
+		"Wald passt nicht mehr: Rest verfaellt, morgen weiter")
+	_check(Move.days_along(path, tiles, 5, 0, 0, 3 * u)[1] == 1, "ohne Punkte beginnt es morgen")
+	_done.append("_test_days_rule")
+
+
+func _test_plan() -> void:
+	print("== Lauflinie: erst zeigen, dann laufen ==")
+	for in_3d in [true, false]:
+		var wm = await _make()
+		_check((load("res://scripts/ui/WorldMapScreen.gd").new()).plan_first, "im Spiel ist die Linie an")
+		wm.plan_first = true
+		if not in_3d:
+			wm._toggle_view3d()
+		var h = wm._hero
+		var from: Vector2i = h.position
+		var mp0: int = h.mp
+		var a: Vector2i = _free_target(wm)
+		wm._center_view_on(a)
+		var px: Vector2 = wm._pixel_of_tile(a)
+		_touch(wm, 0, px, true)
+		_touch(wm, 0, px, false)
+		_check(h.position == from and h.mp == mp0 and not wm._walking, "erster Tipp kostet nichts")
+		_check(wm._plan_path.size() > 1 and wm._plan_path[-1] == a, "der Weg ist da: %s" % wm._plan_label())
+		var rest: int = int(wm._plan_label().get_slice("Rest ", 1))
+		# Anderes Ziel: neuer Plan, kein Lauf.
+		var b := Vector2i(-1, -1)
+		for k in wm._costs.keys():
+			if int(wm._costs[k]) == Move.UNIT and wm._object_at(k) < 0 and wm._city_at(k) < 0 and wm._monster_at(k) < 0:
+				b = k
+		wm._handle_tap(wm._pixel_of_tile(b))
+		_check(wm._plan_path[-1] == b and not wm._walking, "Tipp woandershin plant um")
+		wm._handle_tap(wm._pixel_of_tile(from))
+		_check(wm._plan_path.is_empty(), "Tipp auf den Helden verwirft den Plan")
+		wm._handle_tap(px)
+		wm._handle_tap(px)
+		_check(wm._walking, "zweiter Tipp laeuft los")
+		var n: int = 0
+		while wm._walking and n < 4000:
+			n += 1
+			await process_frame
+		_check(h.position == a and wm._plan_path.is_empty(), "angekommen, Linie weg")
+		_check(Move.tiles_of(h.mp) == rest, "der angekuendigte Rest stimmt (%d)" % rest)
+		wm.queue_free()
+		await process_frame
+	_done.append("_test_plan")
+
+
+func _test_plan_far() -> void:
+	print("== Lauflinie ueber mehrere Tage ==")
+	var wm = await _make()
+	wm.plan_first = true
+	wm.walk_step_sec = 0.0
+	for i in range(wm._enemies.size()):
+		wm._enemies[i]["hero"] = null
+	var h = wm._hero
+	# Unerforschtes Fernziel: keine Auskunft.
+	var far := Vector2i(-1, -1)
+	for k in wm._costs.keys():
+		if int(wm._costs[k]) > h.max_mp * 2 and wm._object_at(k) < 0 and wm._city_at(k) < 0 \
+				and wm._monster_at(k) < 0 and wm._fog_player[k.y * 18 + k.x] == 0:
+			far = k
+	_check(far.x >= 0, "es gibt ein Ziel, das mehrere Tage braucht")
+	wm._handle_tap(wm._pixel_of_tile(far))
+	_check(wm._plan_path.is_empty(), "im Nebel wird nichts verraten")
+	wm._fog_player.fill(1)
+	wm._handle_tap(wm._pixel_of_tile(far))
+	var days: int = wm._plan_days[-1]
+	_check(days >= 2 and wm._plan_label() == "In %d Tagen" % days, "Ansage: %s" % wm._plan_label())
+	var from: Vector2i = h.position
+	wm._handle_tap(wm._pixel_of_tile(far))
+	_check(h.position != from and wm._plan_target() == far, "laeuft heute so weit es geht, Ziel bleibt")
+	_check(wm._object_at(h.position) < 0 and wm._city_at(h.position) < 0, "haelt auf einem leeren Feld")
+	var p: Vector2i = h.position
+	wm._handle_tap(wm._pixel_of_tile(far))
+	_check(h.mp >= 0 and h.mp <= h.max_mp, "Punkte bleiben gueltig (%d)" % h.mp)
+	# Neuer Tag: EIN Tipp genuegt.
+	wm._game_won = false
+	wm._on_end_turn()
+	p = h.position
+	_check(wm._plan_target() == far and not wm._plan_path.is_empty(), "am naechsten Tag steht die Linie noch")
+	# Steht dort ploetzlich ein Monster, muss neu bestaetigt werden.
+	wm._monsters.append({"pos": far, "strength": 1})
+	wm._recompute_costs()
+	wm._handle_tap(wm._pixel_of_tile(far))
+	_check(h.position == p, "neuer Gegner am Ziel: erst neu bestaetigen")
+	wm._monsters.pop_back()
+	wm._recompute_costs()
+	wm._handle_tap(wm._pixel_of_tile(far))
+	var used: int = 0
+	while h.position != far and used < 12:
+		used += 1
+		wm._handle_tap(wm._pixel_of_tile(far))
+		if h.position != far:
+			wm._game_won = false
+			wm._on_end_turn()
+	_check(h.position == far and wm._plan_path.is_empty(), "kommt an (nach %d weiteren Zuegen)" % used)
+	wm.queue_free()
+	await process_frame
+	_done.append("_test_plan_far")

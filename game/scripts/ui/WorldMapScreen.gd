@@ -565,6 +565,18 @@ var _walk_follow: bool = true
 # Blickrichtung je Held (Instanz-ID -> Winkel), reine Anzeige.
 var _facing: Dictionary = {}
 
+# --- Lauflinie (It. 90) ---
+# Erster Tipp zeigt den Weg, zweiter Tipp auf dasselbe Feld laeuft los.
+# `plan_first` = false stellt den alten Ein-Tipp-Zug her (Tests).
+var plan_first: bool = true
+# Je Held (Instanz-ID): {"target": Vector2i, "fights": bool}. Das Ziel
+# bleibt ueber Tage und Heldenwechsel stehen. NICHT im Spielstand - es ist
+# eine Notiz, kein Zustand.
+var _plans: Dictionary = {}
+# Weg des aktiven Helden und der Tag je Feld, abgeleitet in _plan_refresh.
+var _plan_path: Array = []
+var _plan_days: Array = []
+
 # --- Laufende Gegner (It. 88) ---
 # Weg des zuletzt gezogenen KI-Helden und ob an seinem Ende ein Kampf gegen
 # den Spieler wartet.
@@ -758,6 +770,8 @@ func _start(seed_value: int, requested_faction: int = -1, ridges: bool = true) -
 	_art_chest_pos = Vector2i(-1, -1)
 	_walk_reset()
 	_facing.clear()
+	_plans.clear()
+	_plan_path = []
 	_rng = DeterministicRng.new(seed_value)
 	var rng := _rng
 	_trace("STEP 3a1: Array init")
@@ -1377,8 +1391,10 @@ func _recompute_costs() -> void:
 	# Ohne Helden gibt es keine Reichweite (M13b: der letzte kann fallen).
 	if _hero == null:
 		_costs = {}
+		_plan_refresh()
 		return
 	_costs = _dijkstra(_hero.position, true, Skills.pathfinding_tier(_hero.skills))
+	_plan_refresh()
 
 
 func _init_fog_arrays() -> void:
@@ -1910,6 +1926,8 @@ func _draw_map() -> void:
 	_map3d_apply()
 	if _map3d_on:
 		_draw_map3d_labels()
+		_draw_plan()
+		_draw_hero_pointer()
 		return
 	var tiles: Array = _map["tiles"]
 	var origin := _map_origin()
@@ -2226,6 +2244,7 @@ func _draw_map() -> void:
 		var qs := mfont.get_string_size("?", HORIZONTAL_ALIGNMENT_CENTER, -1, qsize)
 		var qpos := gcenter + Vector2(-qs.x * 0.5, qs.y * 0.35)
 		_map_area.draw_string(mfont, qpos, "?", HORIZONTAL_ALIGNMENT_CENTER, -1, qsize, Color(1.0, 0.6, 0.6, alpha))
+	_draw_plan()
 
 
 func _terrain_color(t: int) -> Color:
@@ -2795,6 +2814,9 @@ func _handle_tap(pos: Vector2) -> void:
 			_switch_hero(tapped_hero)
 		return
 
+	# Ein Tipp woandershin verwirft den Plan; unten wird ggf. neu geplant.
+	if target != _plan_target():
+		_plan_clear()
 	var target_city_idx: int = _city_at(target)
 	# Eigene Stadt:
 	#   - Held steht drauf            -> Panel oeffnen
@@ -2825,10 +2847,16 @@ func _handle_tap(pos: Vector2) -> void:
 			_set_status("Tap %s (%d,%d)" % [_terrain_name(tt), target.x, target.y])
 		return
 	var cost: int = int(_costs[target])
+	if plan_first and not _plan_confirmed(target, target_city_idx):
+		return
 	if cost > _hero.mp:
-		_set_status("Tap zu teuer: %d > %d Punkte" % [cost, _hero.mp])
+		if plan_first:
+			_walk_today()
+		else:
+			_set_status("Tap zu teuer: %d > %d Punkte" % [cost, _hero.mp])
 		return
 
+	_plan_clear()
 	_walk_to(target, _fights_at(target, target_city_idx),
 		_arrive.bind(target, cost, target_city_idx))
 
@@ -2959,21 +2987,188 @@ func _arrive(target: Vector2i, cost: int, target_city_idx: int) -> void:
 	_update_labels()
 	if claimed:
 		var fid1: int = int(_cities[target_city_idx]["faction"])
-		_set_status("Stadt %s eingenommen (%d Punkte)" % [FACTION_NAMES[fid1], cost])
+		_set_status("Stadt %s eingenommen" % FACTION_NAMES[fid1])
 		_check_victory()
 	elif target_city_idx >= 0:
 		var fid2: int = int(_cities[target_city_idx]["faction"])
-		_set_status("Stadt %s (%d Punkte)" % [FACTION_NAMES[fid2], cost])
+		_set_status("Stadt %s" % FACTION_NAMES[fid2])
 	else:
-		_set_status("Zug -> (%d,%d) für %d Punkte" % [target.x, target.y, cost])
+		_set_status("Angekommen, Rest %d" % Move.tiles_of(_hero.mp))
+
+
+# --- Lauflinie (It. 90) ---------------------------------------------------
+
+func _plan_target() -> Vector2i:
+	if _hero == null:
+		return Vector2i(-1, -1)
+	return (_plans.get(_hero.get_instance_id(), {}) as Dictionary).get(
+		"target", Vector2i(-1, -1))
+
+
+func _plan_clear() -> void:
+	if _hero != null:
+		_plans.erase(_hero.get_instance_id())
+	_plan_path = []
+	_plan_days = []
+	_request_view_redraw()
+
+
+# true = dieser Tipp bestaetigt den gezeigten Weg. Sonst wird er geplant.
+#
+# `fights` gehoert zum Plan: ein Ziel von gestern, auf dem heute ein Gegner
+# steht, braucht eine NEUE Bestaetigung. Sonst loeste ein einzelner Tipp
+# einen Kampf aus, den es beim Planen nicht gab.
+func _plan_confirmed(target: Vector2i, city_idx: int) -> bool:
+	var fights: bool = _fights_at(target, city_idx)
+	var old: Dictionary = _plans.get(_hero.get_instance_id(), {})
+	if old.get("target", Vector2i(-1, -1)) == target \
+			and bool(old.get("fights", false)) == fights and not _plan_path.is_empty():
+		return true
+	# Weit weg ins Unbekannte planen verriete, was dort liegt.
+	if int(_costs[target]) > _hero.mp and _fog_get(_fog_player, target) == FOG_HIDDEN:
+		_plan_clear()
+		_set_status("Unerforscht - zu weit weg")
+		return false
+	_plans[_hero.get_instance_id()] = {"target": target, "fights": fights}
+	_plan_refresh()
+	_request_view_redraw()
+	Sound.play("ui_tap")
+	_set_status("Nochmal tippen: los")
+	return false
+
+
+# Weg und Tage neu ableiten. Haengt an _recompute_costs, also stimmt die
+# Linie nach jedem Zug, Tagesende und Heldenwechsel von selbst.
+func _plan_refresh() -> void:
+	_plan_path = []
+	_plan_days = []
+	var t: Vector2i = _plan_target()
+	if t.x < 0:
+		return
+	if t != _hero.position and _costs.has(t):
+		var tier: int = Skills.pathfinding_tier(_hero.skills)
+		_plan_path = Move.path_from_costs(_costs, _hero.position, t,
+			_map["tiles"], MAP_WIDTH, tier, _monster_cells())
+		_plan_days = Move.days_along(_plan_path, _map["tiles"], MAP_WIDTH,
+			tier, _hero.mp, _hero.max_mp)
+	if _plan_path.is_empty():
+		_plans.erase(_hero.get_instance_id())
+
+
+func _monster_cells() -> Dictionary:
+	var out: Dictionary = {}
+	for m in _monsters:
+		out[Vector2i((m as Dictionary)["pos"])] = true
+	return out
+
+
+# Ein Tagesmarsch auf ein fernes Ziel: das letzte LEERE Feld, das heute noch
+# geht. Nicht auf Truhe, Stadt oder Helden anhalten - dort anzukommen heisst
+# etwas tun, und das hat der Spieler nicht angetippt.
+func _walk_today() -> void:
+	for i in range(_plan_path.size() - 1, 0, -1):
+		var c: Vector2i = _plan_path[i]
+		if int(_plan_days[i]) > 0 or _object_at(c) >= 0 or _city_at(c) >= 0 \
+				or _hero_index_at(c) >= 0 or _ai_index_at(c) >= 0:
+			continue
+		_walk_to(c, false, _arrive.bind(c, int(_costs[c]), -1))
+		return
+	_set_status("Heute keine Punkte mehr")
+
+
+# Punkte in der Einheit der Kopfzeile ("Zug 6/10"). Die Kosten sind die
+# Differenz dessen, was dort steht - so geht die Rechnung immer auf.
+func _shown_cost(cost: int, mp: int) -> int:
+	return Move.tiles_of(mp) - Move.tiles_of(mp - cost)
+
+
+func _plan_label() -> String:
+	if _plan_path.is_empty():
+		return ""
+	var day: int = int(_plan_days[_plan_days.size() - 1])
+	if day == 0:
+		var cost: int = int(_costs[_plan_path[_plan_path.size() - 1]])
+		return "Kosten %d, Rest %d" % [_shown_cost(cost, _hero.mp),
+			Move.tiles_of(_hero.mp - cost)]
+	return "Morgen" if day == 1 else "In %d Tagen" % day
+
+
+# Flach ueber beide Ansichten gezeichnet: eine Linie, die hinter dem Berg
+# verschwindet, beantwortet die Frage nicht.
+func _draw_plan() -> void:
+	var pts: Array = []
+	var days: Array = []
+	if _walking and not _walk_is_enemy:
+		# Unterwegs: nur noch das Stueck, das vor ihm liegt.
+		pts.append(_walk_pos)
+		days.append(0)
+		for i in range(int(_walk_t) + 1, _walk_path.size()):
+			pts.append(Vector2(_walk_path[i] as Vector2i))
+			days.append(0)
+	elif _walk_hero == null:
+		for i in range(_plan_path.size()):
+			pts.append(Vector2(_plan_path[i] as Vector2i))
+			days.append(int(_plan_days[i]))
+	if pts.size() < 2:
+		return
+	var green := Color(0.45, 1.0, 0.40)
+	var red := Color(1.0, 0.42, 0.32)
+	var dark := Color(0.04, 0.05, 0.04, 0.75)
+	var w: float = clampf(_tile_size * 0.07, 4.0, 14.0)
+	var half := Vector2(0.5, 0.5)
+	for pass_no in range(2):
+		for i in range(1, pts.size()):
+			# Im Nebel keine Linie - ihre Knicke verrieten das Gelaende.
+			if _fog_get(_fog_player, Vector2i((pts[i] as Vector2).round())) == FOG_HIDDEN \
+					or _fog_get(_fog_player, Vector2i((pts[i - 1] as Vector2).round())) == FOG_HIDDEN:
+				continue
+			var a: Vector2 = _pixel_of_point(pts[i - 1] + half)
+			var b: Vector2 = _pixel_of_point(pts[i] + half)
+			var col: Color = green if int(days[i]) == 0 else red
+			if pass_no == 0:
+				_map_area.draw_line(a, b, dark, w * 2.0)
+				_map_area.draw_circle(b, w * 1.7, dark)
+			else:
+				_map_area.draw_line(a, b, col, w)
+				_map_area.draw_circle(b, w * 1.1, col)
+	var last: int = pts.size() - 1
+	var end: Vector2 = _pixel_of_point(pts[last] + half)
+	var ecol: Color = green if int(days[last]) == 0 else red
+	var r: float = _tile_size * 0.30
+	_map_area.draw_arc(end, r, 0.0, TAU, 32, dark, w * 2.0)
+	_map_area.draw_arc(end, r, 0.0, TAU, 32, ecol, w)
+	if _walking:
+		return
+	var font: Font = ThemeDB.fallback_font
+	var txt: String = _plan_label()
+	if font == null or txt == "":
+		return
+	var fs: int = 32
+	var sz: Vector2 = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+	# Der Hinweis steht AM ZIEL, wo der Spieler hinsieht. In der Statuszeile
+	# oben links uebersieht ihn jeder.
+	var hint: String = "Nochmal tippen: los"
+	if int(days[last]) > 0 and int(days[1]) > 0:
+		hint = "Heute keine Punkte mehr"
+	var hs: int = 24
+	var hsz: Vector2 = font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, hs)
+	var pad := Vector2(14.0, 8.0)
+	var box := Vector2(maxf(sz.x, hsz.x), sz.y + hsz.y) + pad * 2.0
+	var at: Vector2 = end - Vector2(box.x * 0.5, r + w * 2.0 + box.y + 6.0)
+	# Am Rand hineinschieben, damit die Auskunft lesbar bleibt.
+	at = at.clamp(Vector2(4, 4), (_map_area.size - box - Vector2(4, 4)).max(Vector2(4, 4)))
+	_map_area.draw_rect(Rect2(at, box), Color(0.05, 0.06, 0.08, 0.90), true)
+	_map_area.draw_rect(Rect2(at, box), ecol, false, 2.0)
+	_map_area.draw_string(font, at + pad + Vector2(0.0, font.get_ascent(fs)), txt,
+		HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+	_map_area.draw_string(font, at + pad + Vector2(0.0, sz.y + font.get_ascent(hs)),
+		hint, HORIZONTAL_ALIGNMENT_LEFT, -1, hs, Color(1.0, 0.90, 0.55))
 
 
 # --- Laufen (It. 87) ------------------------------------------------------
 
 func _walk_to(target: Vector2i, fights: bool, then: Callable) -> void:
-	var blocked: Dictionary = {}
-	for m in _monsters:
-		blocked[Vector2i((m as Dictionary)["pos"])] = true
+	var blocked: Dictionary = _monster_cells()
 	var path: Array = Move.path_from_costs(_costs, _hero.position, target,
 		_map["tiles"], MAP_WIDTH, Skills.pathfinding_tier(_hero.skills), blocked)
 	if path.size() < 2:
@@ -4995,7 +5190,6 @@ func _draw_map3d_labels() -> void:
 	var px: float = _map3d.cell_pixels()
 	if px <= 1.0:
 		return
-	_draw_hero_pointer()
 	var labels: Dictionary = _guard_labels()
 	for cell in labels.keys():
 		var e: Dictionary = labels[cell]

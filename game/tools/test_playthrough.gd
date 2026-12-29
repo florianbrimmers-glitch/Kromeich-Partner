@@ -530,6 +530,9 @@ func _move_and_fight(wm, seed_value: int, turn: int) -> void:
 	# in It. 42; so laeuft derselbe Test in beiden Ansichten.
 	var pos: Vector2 = wm.call("_pixel_of_tile", target)
 	wm.call("_handle_tap", pos)
+	# Erster Tipp zeigt den Weg, zweiter laeuft (It. 90).
+	if wm.call("_plan_target") == target:
+		wm.call("_handle_tap", pos)
 	await process_frame
 	await _resolve_overlay(wm, seed_value, turn)
 
