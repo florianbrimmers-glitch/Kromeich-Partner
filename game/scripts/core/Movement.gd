@@ -64,3 +64,39 @@ static func is_passable(t: int) -> bool:
 # Fuer die Anzeige: wie viele flache Felder stecken in den Punkten.
 static func tiles_of(points: int) -> int:
 	return int(points) / UNIT
+
+
+# Der WEG zu einem Feld, rueckwaerts aus der Kostenkarte gelesen (It. 87).
+# Liefert die Felder von `start` bis `target` einschliesslich, oder [] wenn
+# es keinen gibt.
+#
+# Kein zweiter Suchlauf: `costs` kommt aus demselben Dijkstra, der die
+# Reichweite rechnet. Ein eigener Wegfinder koennte einen Weg zeigen, der
+# etwas anderes kostet als das, was abgezogen wird.
+#
+# `blocked`: Felder, die man betreten, aber nicht DURCHQUEREN darf
+# (Monster). Sie stehen in `costs`, werden dort aber nicht weiter
+# ausgebreitet - als Zwischenfeld waeren sie also falsch.
+static func path_from_costs(costs: Dictionary, start: Vector2i, target: Vector2i,
+		tiles: Array, width: int, pathfinding_tier: int = 0,
+		blocked: Dictionary = {}) -> Array:
+	if not costs.has(start) or not costs.has(target):
+		return []
+	var out: Array = [target]
+	var cur: Vector2i = target
+	while cur != start:
+		var step: int = step_cost(int(tiles[cur.y * width + cur.x]), pathfinding_tier)
+		var found := false
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = cur + (d as Vector2i)
+			if not costs.has(n) or (n != start and blocked.has(n)):
+				continue
+			if step > 0 and int(costs[n]) + step == int(costs[cur]):
+				cur = n
+				found = true
+				break
+		if not found:
+			return []
+		out.append(cur)
+	out.reverse()
+	return out

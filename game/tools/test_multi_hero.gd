@@ -186,10 +186,8 @@ func _test_switch_by_tap() -> void:
 	var b_pos: Vector2i = heroes[1].position
 
 	# Tap-Position aus Feldkoordinate: dieselbe Rechnung wie im Screen.
-	var origin: Vector2 = _wm.call("_map_origin")
-	var ts: float = float(_wm.get("_tile_size"))
-	var pos: Vector2 = origin + Vector2(float(b_pos.x) + 0.5,
-		float(b_pos.y) + 0.5) * ts
+	_wm.set("walk_step_sec", 0.0)
+	var pos: Vector2 = _wm.call("_pixel_of_tile", b_pos)
 	_wm.call("_handle_tap", pos)
 	_check(int(_wm.get("_active_hero")) == 1,
 		"Tap auf Held B macht ihn aktiv (Index %d)" % int(_wm.get("_active_hero")))
@@ -659,10 +657,8 @@ func _test_exchange() -> void:
 
 # Tap auf ein Kartenfeld, wie es der Spieler macht.
 func _tap_tile(cell: Vector2i) -> void:
-	var origin: Vector2 = _wm.call("_map_origin")
-	var ts: float = float(_wm.get("_tile_size"))
-	_wm.call("_handle_tap", origin + Vector2(float(cell.x) + 0.5,
-		float(cell.y) + 0.5) * ts)
+	_wm.set("walk_step_sec", 0.0)
+	_wm.call("_handle_tap", _wm.call("_pixel_of_tile", cell))
 
 
 # Wie viele Felder sind aufgedeckt? (Nur fuer den Nebel-Check beim

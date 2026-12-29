@@ -42,6 +42,9 @@ func _init() -> void:
 			wm.call("_center_view_on", h0.position)
 		for i in range(3):
 			await process_frame
+		wm.call("_toggle_view3d")
+		for i in range(3):
+			await process_frame
 		var err2: int = root.get_texture().get_image().save_png(
 			"user://world2d-%d.png" % sd)
 

@@ -169,8 +169,10 @@ func _play(seed_value: int, in_3d: bool = false) -> void:
 	await process_frame
 	wm.call("_start", seed_value, 1)
 	await process_frame
-	if in_3d:
+	wm.set("walk_step_sec", 0.0)
+	if not in_3d:
 		wm.call("_toggle_view3d")
+	else:
 		# Zwei Bilder, damit Kamera und Aufbau stehen: der Tipp wird
 		# danach ueber den Strahl der Kamera zurueckgerechnet.
 		await process_frame

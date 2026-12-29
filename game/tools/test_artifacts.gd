@@ -359,11 +359,9 @@ func _test_pickup_by_tap() -> void:
 	var gold_before: int = (wm.get("_purse") as Wallet).get_amount("gold")
 
 	# Tap wie ein Spieler.
-	var origin: Vector2 = wm.call("_map_origin")
-	var ts: float = float(wm.get("_tile_size"))
+	wm.set("walk_step_sec", 0.0)
 	var cell: Vector2i = Vector2i(chest["pos"])
-	wm.call("_handle_tap", origin + Vector2(float(cell.x) + 0.5,
-		float(cell.y) + 0.5) * ts)
+	wm.call("_handle_tap", wm.call("_pixel_of_tile", cell))
 	await process_frame
 
 	_check(h.artifacts.has(expected),
@@ -441,10 +439,9 @@ func _test_review_findings() -> void:
 	_check(purse.get_amount("gold") == gold0, "voll: kein Gold gebucht")
 	# Waehrend die Entscheidung offen ist, erreicht KEIN Tap die Karte.
 	var pos_before: Vector2i = h.position
-	var origin: Vector2 = wm.call("_map_origin")
-	var ts: float = float(wm.get("_tile_size"))
-	wm.call("_handle_tap", origin + Vector2(float(pos_before.x) + 1.5,
-		float(pos_before.y) + 0.5) * ts)
+	wm.set("walk_step_sec", 0.0)
+	wm.call("_handle_tap",
+		wm.call("_pixel_of_tile", pos_before + Vector2i(1, 0)))
 	_check(h.position == pos_before, "offenes Panel sperrt die Karte")
 	_check(bool(wm.call("_modal_open")), "_modal_open sagt es auch")
 	# Ablehnen: Truhe bleibt, Fund bleibt.

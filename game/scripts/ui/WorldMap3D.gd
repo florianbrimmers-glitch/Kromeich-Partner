@@ -60,10 +60,12 @@ const BASE_HEIGHT := {0: 0.0, 1: 0.02, 2: -0.34, 3: 0.55, 4: -0.02, 5: -0.04}
 const WALK_MAX := 0.05
 const WATER_LEVEL := -0.08
 # Zusaetzliche Zackenhoehe im Gebirge.
-const MOUNTAIN_PEAK := 0.95
+const MOUNTAIN_PEAK := 0.60
 
 # Unerforschter Rand um die Karte, damit die Karte nicht im Leeren endet.
 const MARGIN := 12
+# Breite des flachen Nebelrahmens darum herum.
+const FRAME := 60.0
 # Netzaufloesung: Unterteilungen je Kachel.
 const SUBDIV := 4
 
@@ -85,7 +87,7 @@ const SCATTER := {
 		["bush_plain_", 0.15, 0.28], ["boulder_", 0.06, 0.22], ["tree_leaf_", 0.08, 0.75]],
 	1: [["tree_leaf_", 2.2, 0.80], ["tree_pine_", 1.4, 0.95], ["bush_plain_", 0.5, 0.30],
 		["grass_", 1, 0.12]],
-	3: [["boulder_", 0.7, 0.40], ["tree_pine_", 1.1, 0.75]],
+	3: [["boulder_", 0.7, 0.26], ["tree_pine_", 1.1, 0.75]],
 	4: [["rock_", 0.3, 0.12], ["bare_", 0.10, 0.55]],
 	5: [["grass_", 2.5, 0.16], ["bare_", 0.6, 0.65], ["shrub_green_", 0.4, 0.28]],
 }
@@ -98,12 +100,22 @@ const FIGURE_SIZE := 0.80        # Raumdiagonale von Held und Monster
 const OBJECT_SIZE := 0.75
 
 # Fuer Werkzeuge und Tests: welche Modelle die Ansicht anfordert.
+# Drehung stehender Figuren: leicht aus der Kameraachse.
+const REST_ROT := PI * 0.12
 const RING_MODEL := "marker_ring"
 const DISC_MODEL := "marker_disc"
 
 var _built: bool = false
 var _land: MeshInstance3D = null
 var _water: MeshInstance3D = null
+# Nebel rund um das Gelaendenetz, damit das Bild auch weit herausgezoomt
+# nicht im Schwarzen endet.
+var _frame: MeshInstance3D = null
+# Der Held, der gerade laeuft (It. 87): eigene Knoten, damit ein Schritt
+# nicht die ganze Karte neu aufstellt.
+var _walker: Node3D = null
+var _walker_fig: MultiMeshInstance3D = null
+var _walker_ring: MultiMeshInstance3D = null
 var _land_key: String = ""
 var _w: int = 0
 var _h: int = 0
@@ -119,7 +131,11 @@ var _fit_cache: Dictionary = {}
 
 func _init() -> void:
 	model_paths = [MODELS_PATH, MAPOBJ_PATH, NATURE_PATH, CREATURES_PATH, CITY_PATH]
-	pitch_deg = -34.0
+	# STEILER ALS IM KAMPF (-34 bis It. 86). Flach sieht huebscher aus, aber
+	# ein Berg verdeckte zwei Reihen hinter sich: auf Seed 4711 waren Held
+	# UND Startstadt zu Spielbeginn unsichtbar. Steiler nutzt ausserdem das
+	# hohe Handybild besser aus.
+	pitch_deg = -52.0
 	cam_up = 11.0
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_noise.frequency = 0.35
@@ -280,7 +296,13 @@ func _build_land() -> void:
 		_water.material_override = wm
 		_water.mesh = PlaneMesh.new()
 		add_child(_water)
+		_frame = MeshInstance3D.new()
+		_frame.name = "Nebelrahmen"
+		_frame.material_override = mat
+		_frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_frame)
 	_land.mesh = mesh
+	_frame.mesh = _build_frame()
 	var lm := _land.material_override as ShaderMaterial
 	lm.set_shader_parameter("noise", _noise_tex)
 	lm.set_shader_parameter("fog_tex", _fog_tex)
@@ -294,6 +316,32 @@ func _build_land() -> void:
 	(_water.mesh as PlaneMesh).size = Vector2(_w - 1 + 2 * MARGIN, _h - 1 + 2 * MARGIN)
 	_water.position = Vector3((_w - 1) * 0.5, WATER_LEVEL, (_h - 1) * 0.5)
 	_build_scatter()
+
+
+# Vier flache Streifen um das Gelaendenetz. Dasselbe Material: ausserhalb
+# der Karte rechnet der Shader ohnehin nur noch Schleier, und so laeuft
+# dessen Muster ohne Naht weiter. MARGIN groesser zu machen waere der
+# naheliegende Weg gewesen - er haette das Netz auf dem Handy verdoppelt.
+func _build_frame() -> ArrayMesh:
+	var x0: float = -float(MARGIN)
+	var z0: float = -float(MARGIN)
+	var x1: float = float(_w - 1 + MARGIN)
+	var z1: float = float(_h - 1 + MARGIN)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for r in [Rect2(x0 - FRAME, z0 - FRAME, x1 - x0 + 2.0 * FRAME, FRAME),
+			Rect2(x0 - FRAME, z1, x1 - x0 + 2.0 * FRAME, FRAME),
+			Rect2(x0 - FRAME, z0, FRAME, z1 - z0),
+			Rect2(x1, z0, FRAME, z1 - z0)]:
+		var a := Vector3(r.position.x, 0.02, r.position.y)
+		var b := Vector3(r.end.x, 0.02, r.position.y)
+		var c := Vector3(r.position.x, 0.02, r.end.y)
+		var d := Vector3(r.end.x, 0.02, r.end.y)
+		for v in [a, b, c, b, d, c]:
+			st.set_normal(Vector3.UP)
+			st.set_color(Color(0, 0, 0, 0))
+			st.add_vertex(v)
+	return st.commit()
 
 
 # Modellgroesse einpassen: jedes Ausstattungsteil auf seine Zielhoehe.
@@ -434,7 +482,7 @@ func refresh(ctx: Dictionary) -> void:
 # oder Scheibe (Monster: Bedrohung) darunter.
 func _place_things(ctx: Dictionary, fog: Array, w: int, per_model: Dictionary) -> void:
 	var add := func(model: String, cell: Vector2i, size: float, mark: String,
-			mark_col: Color, mark_scale: float = 1.0) -> void:
+			mark_col: Color, mark_scale: float = 1.0, rot: float = REST_ROT) -> void:
 		var i: int = cell.y * w + cell.x
 		if i < 0 or i >= _tiles.size() or not _meshes.has(model):
 			return
@@ -447,7 +495,7 @@ func _place_things(ctx: Dictionary, fog: Array, w: int, per_model: Dictionary) -
 		if not per_model.has(model):
 			per_model[model] = []
 		(per_model[model] as Array).append({"pos": pos, "color": dim,
-			"scale": Vector3(sc, sc, sc), "rot": PI * 0.12})
+			"scale": Vector3(sc, sc, sc), "rot": rot})
 		if mark == "" or not _meshes.has(mark):
 			return
 		if not per_model.has(mark):
@@ -488,7 +536,8 @@ func _place_things(ctx: Dictionary, fog: Array, w: int, per_model: Dictionary) -
 			RING_MODEL, (e as Dictionary).get("color", Color(0.9, 0.3, 0.3)) as Color)
 	for hh in (ctx.get("heroes", []) as Array):
 		add.call(HERO_MODEL, Vector2i((hh as Dictionary)["pos"]), FIGURE_SIZE,
-			RING_MODEL, (hh as Dictionary).get("color", Color.WHITE) as Color)
+			RING_MODEL, (hh as Dictionary).get("color", Color.WHITE) as Color, 1.0,
+			float((hh as Dictionary).get("rot", REST_ROT)))
 
 
 # Massstab eines Dings auf der Karte.
@@ -510,7 +559,63 @@ func model_scale(model: String, size: float) -> float:
 
 # Kamera auf denselben Ausschnitt wie die 2D-Karte.
 func look_at_map(center: Vector2, tiles_across: float) -> void:
+	# KAMERAHOEHE FOLGT DEM ZOOM. Bei orthogonaler Sicht aendert die Hoehe
+	# das Bild nicht - aber steht die Kamera zu tief, liegt der untere
+	# Bildrand HINTER ihr und wird abgeschnitten. Auf dem hohen
+	# Handybildschirm war das ein schwarzer Balken unter der Karte.
+	if _cam != null and _cam.get_viewport() != null:
+		var vs: Vector2 = _cam.get_viewport().get_visible_rect().size
+		var half_rows: float = 0.5 * tiles_across * vs.y / maxf(1.0, vs.x) \
+			/ vertical_scale()
+		cam_up = maxf(11.0, half_rows * 0.5 + 3.0)
 	look_at_cells(center, tiles_across)
+
+
+# Wie hoch eine Kachel im Bild ist, gemessen an ihrer Breite. Die Kamera
+# blickt flach, also ist sie gestaucht. JEDE Umrechnung von Bildpunkten auf
+# Felder braucht diese Zahl - ohne sie lief die Karte dem Finger davon.
+func vertical_scale() -> float:
+	return sin(deg_to_rad(absf(pitch_deg)))
+
+
+# Den laufenden Helden zeigen. `at` in Kacheln (Bruchteile erlaubt),
+# `hop` hebt nur die Figur, nicht ihren Ring.
+func set_walker(at: Vector2, rot: float, color: Color, hop: float) -> void:
+	if not _meshes.has(HERO_MODEL):
+		return
+	if _walker == null:
+		_walker = Node3D.new()
+		_walker.name = "Laeufer"
+		add_child(_walker)
+		_walker_fig = _single(HERO_MODEL)
+		if _meshes.has(RING_MODEL):
+			_walker_ring = _single(RING_MODEL)
+	_walker.visible = true
+	_walker.position = Vector3(at.x, ground_height(at.x, at.y), at.y)
+	var sc: float = model_scale(HERO_MODEL, FIGURE_SIZE)
+	_walker_fig.transform = Transform3D(
+		Basis(Vector3.UP, rot).scaled(Vector3(sc, sc, sc)), Vector3(0, hop, 0))
+	if _walker_ring != null:
+		_walker_ring.position = Vector3(0, 0.01, 0)
+		_walker_ring.multimesh.set_instance_color(0, color)
+
+
+func hide_walker() -> void:
+	if _walker != null:
+		_walker.visible = false
+
+
+func _single(model: String) -> MultiMeshInstance3D:
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = MultiMesh.new()
+	mmi.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	mmi.multimesh.use_colors = true
+	mmi.multimesh.mesh = _meshes[model]
+	mmi.multimesh.instance_count = 1
+	mmi.multimesh.set_instance_transform(0, Transform3D.IDENTITY)
+	mmi.multimesh.set_instance_color(0, Color.WHITE)
+	_walker.add_child(mmi)
+	return mmi
 
 
 func tile_at(screen_pos: Vector2, _viewport_size: Vector2) -> Vector2i:

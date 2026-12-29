@@ -7,7 +7,10 @@ shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D noise : repeat_enable, filter_linear;
-uniform sampler2D fog_tex : filter_linear;
+// repeat_disable IST PFLICHT: ohne das mischt der Filter am unteren
+// Kartenrand die OBERSTE Reihe hinein - auf dem Geraet lag ein gruener
+// Streifen mitten im Nebel (It. 87).
+uniform sampler2D fog_tex : filter_linear, repeat_disable;
 uniform sampler2D water_mask : filter_linear;
 uniform vec2 map_size = vec2(18.0, 26.0);
 uniform vec3 deep : source_color = vec3(0.10, 0.22, 0.34);

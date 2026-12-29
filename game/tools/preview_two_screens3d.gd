@@ -25,7 +25,6 @@ func _init() -> void:
 	await process_frame
 	wm.call("_start", 4711, 1)
 	await process_frame
-	wm.call("_toggle_view3d")
 	var h = wm.call("get", "_hero")
 	if h != null:
 		wm.call("_center_view_on", h.position)

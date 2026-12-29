@@ -289,14 +289,9 @@ func _test_screen_integration() -> void:
 	wm.call("_start", 4711, 1)
 	await process_frame
 
-	_check(not bool(wm.get("_map3d_on")), "startet in der 2D-Ansicht")
-	_check(wm.get("_map3d") == null, "die 3D-Ansicht wird erst beim Einschalten gebaut")
-
-	wm.call("_toggle_view3d")
 	await process_frame
-	await process_frame
-	_check(bool(wm.get("_map3d_on")), "Umschalter aktiviert die 3D-Ansicht")
-	_check(wm.get("_map3d") != null, "die 3D-Ansicht existiert nach dem Einschalten")
+	_check(bool(wm.get("_map3d_on")), "startet in der 3D-Ansicht (Standard seit It. 87)")
+	_check(wm.get("_map3d") != null, "die 3D-Ansicht existiert ab dem Start")
 	var btn := wm.get_node_or_null(wm.get("view3d_toggle_path")) as Button
 	_check(btn != null and btn.text == "2D",
 		"der Knopf bietet jetzt den Rueckweg an (%s)"
@@ -311,6 +306,7 @@ func _test_screen_integration() -> void:
 	var ts: float = float(wm.get("_tile_size"))
 	var off: Vector2 = wm.get("_view_offset")
 	var mid: Vector2 = area.size * 0.5
+	# Der gezeichnete Kamerastrahl gegen die Rechnung des Schirms.
 	var mid2d := Vector2i(int(floor((mid.x - off.x) / ts)),
 		int(floor((mid.y - off.y) / ts)))
 	var mid3d: Vector2i = view.tile_at(mid, area.size)
@@ -336,8 +332,10 @@ func _test_screen_integration() -> void:
 	wm.call("_toggle_view3d")
 	await process_frame
 	_check(not bool(wm.get("_map3d_on")), "Umschalter fuehrt zurueck nach 2D")
+	off = wm.get("_view_offset")
+	var want := Vector2i(((mid - off) / float(wm.get("_tile_size"))).floor())
 	var back: Vector2i = wm.call("_tile_at_pixel", mid)
-	_check(back == mid2d, "nach dem Zurueckschalten wieder die Pixel-Rechnung (%s)"
+	_check(back == want, "nach dem Zurueckschalten wieder die Pixel-Rechnung (%s)"
 		% str(back))
 
 	wm.queue_free()
@@ -434,8 +432,6 @@ func _test_views_do_not_share_a_world() -> void:
 	root.add_child(wm)
 	await process_frame
 	wm.call("_start", 4711, 1)
-	await process_frame
-	wm.call("_toggle_view3d")
 	await process_frame
 	await process_frame
 

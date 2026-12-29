@@ -503,7 +503,12 @@ var _map_area: Control
 # kostet sie nichts - der Aufbau passiert erst beim ersten Einschalten.
 var _map3d = null
 var _map3d_vp: SubViewport = null
-var _map3d_on: bool = false
+# STANDARD SEIT It. 87. Die 2D-Karte bleibt als Rueckfall hinter dem Knopf.
+var _map3d_on: bool = true
+# Muss die Aufstellung neu gelesen werden? Schieben, Zoomen und Laufen
+# bewegen nur die KAMERA bzw. den Laeufer - dafuer die ganze Karte neu
+# aufzustellen, kostet auf dem Handy Bilder.
+var _map3d_dirty: bool = true
 # Der Abgleich haengt am Zeichnen der Kartenflaeche (siehe _draw_map).
 # Godot fasst mehrere queue_redraw eines Bildes zusammen, also wird auch
 # beim Ziehen nur einmal je Bild neu aufgestellt.
@@ -516,8 +521,49 @@ var _minimap: Panel
 # _view_offset ist die Pixel-Verschiebung des Karten-Origins relativ
 # zu _map_area. Drag verschiebt den Offset, Tap (ohne Bewegung ueber
 # DRAG_THRESHOLD) bewegt den Helden wie vorher.
-const TILE_PX: float = 64.0
-const DRAG_THRESHOLD: float = 12.0
+# ZOOM (It. 87): `_tile_size` IST der Zoom. Es gibt keine zweite Zahl -
+# 2D-Karte, 3D-Kamera, Minikarte und Tipp-Umrechnung lesen dieselbe.
+# Angegeben in KACHELN QUER, damit es auf jedem Bildschirm gleich aussieht.
+const START_TILES_ACROSS := 9.0
+const MIN_TILES_ACROSS := 4.5
+var _zoom_set: bool = false
+# In 3D darf die Bildmitte bis auf so viele Kacheln an den Kartenrand;
+# dahinter liegt Nebel. In 2D endet das Bild am Rand.
+const EDGE_TILES := 3.0
+# 18 statt 12: rund 1 mm auf dem Handy. Darunter wurde mancher Tipp als
+# Ziehen gelesen und der Held blieb stehen.
+const DRAG_THRESHOLD: float = 18.0
+# Zwei-Finger-Zoom: Fingernummer -> Position.
+var _touches: Dictionary = {}
+var _pinch_active: bool = false
+var _pinch_dist: float = 1.0
+var _pinch_tile: float = 64.0
+var _pinch_anchor: Vector2 = Vector2.ZERO
+
+# --- Laufender Held (It. 87) ---
+# NUR ANZEIGE. Der Spielstand aendert sich in einem Rutsch bei der Ankunft,
+# nie unterwegs: ein halber Zug im Spielstand waere ein Zustand, den kein
+# anderer Teil des Spiels kennt.
+#
+# `walk_step_sec` = Sekunden je Feld. 0 schaltet das Laufen ab und macht den
+# Zug synchron - so laufen Tests und der Durchspiel-Test (wie `fx_speed`
+# im Kampf).
+const WALK_STEP_SEC := 0.14
+var walk_step_sec: float = WALK_STEP_SEC
+var _walking: bool = false
+var _walk_path: Array = []
+var _walk_t: float = 0.0
+var _walk_seen: int = 0
+var _walk_then: Callable = Callable()
+# Held mit abweichender Anzeigeposition. Bleibt auch WAEHREND eines Kampfes
+# gesetzt: er steht dann vor dem Gegner und tritt erst nach dem Sieg vor.
+var _walk_hero: Hero = null
+var _walk_pos: Vector2 = Vector2.ZERO
+var _walk_target: Vector2i = Vector2i(-1, -1)
+# Folgt die Kamera? Nicht mehr, sobald der Spieler selbst schiebt.
+var _walk_follow: bool = true
+# Blickrichtung je Held (Instanz-ID -> Winkel), reine Anzeige.
+var _facing: Dictionary = {}
 var _view_offset: Vector2 = Vector2.ZERO
 var _pan_active: bool = false
 var _pan_start_pos: Vector2 = Vector2.ZERO
@@ -644,12 +690,15 @@ func _ready() -> void:
 	# den Knopf weiter laedt - dasselbe Muster wie beim Ton-Knopf.
 	var hero_btn := get_node_or_null(hero_button_path) as Button
 	if hero_btn != null:
-		hero_btn.pressed.connect(_open_hero_panel)
+		hero_btn.pressed.connect(_on_hero_btn)
 	_build_combat_label()
 	_build_city_screen()
 	_build_victory_panel()
 
-	(get_node(end_turn_button_path) as Button).pressed.connect(_on_end_turn)
+	set_process(false)
+	(get_node(end_turn_button_path) as Button).pressed.connect(_on_end_turn_pressed)
+	if _map3d_on:
+		_build_map3d()
 	var help_btn := get_node_or_null(help_button_path) as Button
 	if help_btn != null:
 		help_btn.pressed.connect(_on_help)
@@ -697,6 +746,8 @@ func _start(seed_value: int, requested_faction: int = -1, ridges: bool = true) -
 	_art_found = ""
 	_art_hero = null
 	_art_chest_pos = Vector2i(-1, -1)
+	_walk_reset()
+	_facing.clear()
 	_rng = DeterministicRng.new(seed_value)
 	var rng := _rng
 	_trace("STEP 3a1: Array init")
@@ -1565,10 +1616,12 @@ func _dijkstra(start: Vector2i, monsters_block: bool,
 func _on_map_resized() -> void:
 	if _map.is_empty():
 		return
-	# Feste Kachelgroesse - Karte darf groesser als der Viewport sein und
-	# muss dann gescrollt werden. Falls die Karte trotzdem reinpasst,
-	# zentriert _clamp_view_offset sie im Viewport.
-	_tile_size = TILE_PX
+	# Beim ersten Mal den Startzoom setzen, danach den des Spielers
+	# behalten. Passt die Karte ganz hinein, zentriert _clamp_view_offset.
+	if not _zoom_set and _map_area.size.x > 0.0:
+		_zoom_set = true
+		_tile_size = _map_area.size.x / START_TILES_ACROSS
+	_tile_size = _clamp_zoom(_tile_size)
 	_clamp_view_offset()
 	_request_redraw()
 
@@ -1579,6 +1632,12 @@ func _clamp_view_offset() -> void:
 	# zwischen (viewport - map) und 0 liegen. Bei kleinerer Karte
 	# zentrieren wir fest.
 	var area: Vector2 = _map_area.size
+	if _is_3d():
+		var c: Vector2 = _view_center()
+		_set_view_center(Vector2(
+			clampf(c.x, EDGE_TILES, float(MAP_WIDTH) - EDGE_TILES),
+			clampf(c.y, EDGE_TILES, float(MAP_HEIGHT) - EDGE_TILES)))
+		return
 	var map_px: Vector2 = Vector2(MAP_WIDTH, MAP_HEIGHT) * _tile_size
 	if map_px.x <= area.x:
 		_view_offset.x = (area.x - map_px.x) * 0.5
@@ -1588,6 +1647,57 @@ func _clamp_view_offset() -> void:
 		_view_offset.y = (area.y - map_px.y) * 0.5
 	else:
 		_view_offset.y = clamp(_view_offset.y, area.y - map_px.y, 0.0)
+
+
+# --- Ausschnitt: EINE Umrechnung fuer beide Ansichten (It. 87) ------------
+#
+# Kartenpunkte in Kacheln, Feld (x, y) belegt [x, x+1) x [y, y+1).
+# `_view_vscale` ist der ganze Unterschied zwischen 2D und 3D: die
+# Raumkamera blickt flach, eine Kachel ist im Bild nur gut halb so hoch wie
+# breit. Bis It. 86 rechneten Schieben, Riegel und Minikarte auch in 3D mit
+# quadratischen Kacheln - die Karte blieb senkrecht hinter dem Finger
+# zurueck.
+
+func _is_3d() -> bool:
+	return _map3d_on and _map3d != null
+
+
+func _view_vscale() -> float:
+	return _map3d.vertical_scale() if _is_3d() else 1.0
+
+
+func _view_center() -> Vector2:
+	return (_map_area.size * 0.5 - _view_offset) / _tile_size
+
+
+func _set_view_center(c: Vector2) -> void:
+	_view_offset = _map_area.size * 0.5 - c * _tile_size
+
+
+func _map_point_at(pos: Vector2) -> Vector2:
+	var d: Vector2 = (pos - _map_area.size * 0.5) / _tile_size
+	return _view_center() + Vector2(d.x, d.y / _view_vscale())
+
+
+func _pixel_of_point(p: Vector2) -> Vector2:
+	var d: Vector2 = (p - _view_center()) * _tile_size
+	return _map_area.size * 0.5 + Vector2(d.x, d.y * _view_vscale())
+
+
+# Weiteste Stufe: die ganze Kartenbreite. Engste: MIN_TILES_ACROSS.
+func _clamp_zoom(ts: float) -> float:
+	var w: float = maxf(1.0, _map_area.size.x)
+	return clampf(ts, w / float(MAP_WIDTH), w / MIN_TILES_ACROSS)
+
+
+# Zoomen, ohne dass der Punkt unter den Fingern wegrutscht: `anchor` (in
+# Kacheln) liegt danach unter dem Bildpunkt `at`.
+func _zoom_to(ts: float, anchor: Vector2, at: Vector2) -> void:
+	_tile_size = _clamp_zoom(ts)
+	var d: Vector2 = (at - _map_area.size * 0.5) / _tile_size
+	_set_view_center(anchor - Vector2(d.x, d.y / _view_vscale()))
+	_clamp_view_offset()
+	_request_view_redraw()
 
 
 func _center_view_on(tile: Vector2i) -> void:
@@ -2037,8 +2147,8 @@ func _draw_map() -> void:
 		if ph == null:
 			continue
 		var active: bool = (hi == _active_hero)
-		var hero_px := origin + Vector2(ph.position.x * _tile_size,
-			ph.position.y * _tile_size)
+		var hero_at: Vector2 = _walk_pos if ph == _walk_hero else Vector2(ph.position)
+		var hero_px := origin + hero_at * _tile_size
 		var center := hero_px + Vector2(_tile_size * 0.5, _tile_size * 0.5)
 		if hero_tex != null:
 			var hrect := Rect2(hero_px, Vector2(_tile_size - 1.0, _tile_size - 1.0))
@@ -2273,6 +2383,12 @@ func _request_redraw() -> void:
 	# Haupt-Karte und Minimap zusammen neu zeichnen. Einmal an allen
 	# Aenderungspunkten (Bewegung, Fog, Stadt einnehmen, Viewport-Pan)
 	# aufrufen, statt beide manuell zu koordinieren.
+	_map3d_dirty = true
+	_request_view_redraw()
+
+
+# Nur der Ausschnitt hat sich bewegt, nicht der Inhalt.
+func _request_view_redraw() -> void:
 	if _map_area != null:
 		_map_area.queue_redraw()
 	if _minimap != null:
@@ -2299,11 +2415,12 @@ func _toggle_view3d() -> void:
 	var btn := get_node_or_null(view3d_toggle_path) as Button
 	if btn != null:
 		btn.text = "2D" if _map3d_on else "3D"
+	# Die beiden Ansichten haben verschiedene Raender.
+	_clamp_view_offset()
 	_request_redraw()
 
 
-# Erst beim ersten Einschalten. Wer bei der 2D-Karte bleibt, zahlt weder
-# das glb noch einen zweiten Viewport.
+# Seit It. 87 gleich in _ready: 3D ist der Standard.
 func _build_map3d() -> void:
 	if _map_area == null:
 		return
@@ -2339,7 +2456,14 @@ func _build_map3d() -> void:
 func _map3d_apply() -> void:
 	if not _map3d_on or _map3d == null or _map.is_empty():
 		return
-	_map3d.refresh(_map3d_ctx())
+	if _map3d_dirty:
+		_map3d_dirty = false
+		_map3d.refresh(_map3d_ctx())
+	if _walk_hero != null:
+		_map3d.set_walker(_walk_pos, _facing_of(_walk_hero),
+			_hero_ring_color(_walk_hero), _walk_hop())
+	else:
+		_map3d.hide_walker()
 	_map3d_camera()
 
 
@@ -2354,8 +2478,7 @@ func _map3d_camera() -> void:
 	# Kachel im Bildmittelpunkt. In 2D belegt Feld (x,y) die Pixel
 	# [x*ts, (x+1)*ts), seine Mitte liegt also bei (x+0.5)*ts; in 3D sitzt
 	# dieselbe Kachel bei (x, y). Daher die halbe Kachel Versatz.
-	var center: Vector2 = (area * 0.5 - _view_offset) / _tile_size \
-		- Vector2(0.5, 0.5)
+	var center: Vector2 = _view_center() - Vector2(0.5, 0.5)
 	_map3d.look_at_map(center, area.x / _tile_size)
 
 
@@ -2460,11 +2583,10 @@ func _draw_minimap() -> void:
 		_minimap.draw_circle(ep, max(1.5, min(cw, ch) * 0.45), _ai_ring_color(int(_enemies[i]["owner_id"])))
 	# Viewport-Rahmen: Ausschnitt, der aktuell in MapArea sichtbar ist.
 	var area: Vector2 = _map_area.size
-	var vx: float = -_view_offset.x / _tile_size
-	var vy: float = -_view_offset.y / _tile_size
-	var vw: float = area.x / _tile_size
-	var vh: float = area.y / _tile_size
-	var vr := Rect2(Vector2(vx * cw, vy * ch), Vector2(vw * cw, vh * ch))
+	var p0: Vector2 = _map_point_at(Vector2.ZERO) * Vector2(cw, ch)
+	var p1: Vector2 = _map_point_at(area) * Vector2(cw, ch)
+	# In 3D reicht das Bild ueber die Karte hinaus - Rahmen beschneiden.
+	var vr := Rect2(p0, p1 - p0).intersection(Rect2(Vector2.ZERO, size))
 	_minimap.draw_rect(vr, Color(1.0, 1.0, 1.0, 0.85), false, 2.0)
 
 
@@ -2474,9 +2596,19 @@ func _on_map_input(event: InputEvent) -> void:
 	# (emulate_mouse_from_touch=true) - wenn wir beide Pfade behandeln,
 	# feuert jeder Tap doppelt und Kaempfe triggerten zweimal. Das
 	# Projekt-Default bleibt bewusst an, damit Standard-Buttons im
-	# Hauptmenue auf Touch reagieren; hier verwerfen wir den Touch-Pfad.
+	# Hauptmenue auf Touch reagieren. Der Touch-Pfad dient seit It. 87 NUR
+	# dem Zwei-Finger-Zoom, denn die Maus-Nachahmung kennt bloss den ersten
+	# Finger.
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		_on_map_touch(event)
+		return
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		# Mausrad, damit man am Rechner dasselbe pruefen kann.
+		if mb.pressed and mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			var f: float = 1.12 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.12
+			_zoom_to(_tile_size * f, _map_point_at(mb.position), mb.position)
+			return
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return
 		if mb.pressed:
@@ -2489,6 +2621,53 @@ func _on_map_input(event: InputEvent) -> void:
 		if _pan_active:
 			_update_pan(mm.position)
 		return
+
+
+# Zwei Finger. Reihenfolge der Ereignisse bei Beruehrung: erst die
+# nachgeahmte Maus, dann der Touch - beim zweiten Finger laeuft also schon
+# ein Ziehen, das hier abgebrochen wird. Sein Loslassen darf danach KEIN
+# Tipp sein, sonst marschiert der Held nach jedem Zoom los.
+func _on_map_touch(event: InputEvent) -> void:
+	if event is InputEventScreenDrag:
+		var sd := event as InputEventScreenDrag
+		if not _touches.has(sd.index):
+			return
+		_touches[sd.index] = sd.position
+		if _pinch_active:
+			var p: Array = _touches.values()
+			var a: Vector2 = p[0]
+			var b: Vector2 = p[1]
+			_walk_follow = false
+			_zoom_to(_pinch_tile * maxf(1.0, a.distance_to(b)) / _pinch_dist,
+				_pinch_anchor, (a + b) * 0.5)
+		return
+	var st := event as InputEventScreenTouch
+	if st.pressed and not st.canceled:
+		_touches[st.index] = st.position
+	else:
+		_touches.erase(st.index)
+	if _touches.size() == 2:
+		var q: Array = _touches.values()
+		_pan_active = false
+		_pan_moved = false
+		_pinch_active = true
+		_pinch_dist = maxf(1.0, (q[0] as Vector2).distance_to(q[1]))
+		_pinch_tile = _tile_size
+		_pinch_anchor = _map_point_at(((q[0] as Vector2) + (q[1] as Vector2)) * 0.5)
+	elif _pinch_active:
+		_pinch_active = false
+		# Bleibt der ERSTE Finger liegen, zieht er weiter - als Ziehen,
+		# nicht als neuer Tipp. (Nur er hat eine Maus-Nachahmung.)
+		if _touches.size() == 1 and _touches.has(0):
+			_begin_pan(_touches[0])
+			_pan_moved = true
+
+
+func _touch_reset() -> void:
+	_touches.clear()
+	_pinch_active = false
+	_pan_active = false
+	_pan_moved = false
 
 
 func _begin_pan(pos: Vector2) -> void:
@@ -2505,12 +2684,16 @@ func _update_pan(pos: Vector2) -> void:
 	if not _pan_moved and delta.length() > DRAG_THRESHOLD:
 		_pan_moved = true
 	if _pan_moved:
-		_view_offset = _pan_start_offset + delta
+		_walk_follow = false
+		_view_offset = _pan_start_offset + Vector2(delta.x, delta.y / _view_vscale())
 		_clamp_view_offset()
-		_request_redraw()
+		_request_view_redraw()
 
 
 func _end_pan(pos: Vector2) -> void:
+	# Kein laufendes Ziehen: das Loslassen gehoert zu einem Zoom.
+	if not _pan_active:
+		return
 	var was_drag: bool = _pan_moved
 	_pan_active = false
 	_pan_moved = false
@@ -2542,19 +2725,14 @@ func _modal_open() -> bool:
 	return false
 
 
-# EIN Ort fuer "welches Feld liegt unter diesem Bildpunkt". In 3D kann das
-# keine Division sein: die Kamera steht schraeg, also wird ihr Strahl mit
-# der Ebene y = 0 geschnitten (WorldMap3D.tile_at). Stuende die Umrechnung
-# zweimal im Code, liefe sie beim naechsten Umbau auseinander - dieselbe
-# Falle wie die nachgebaute Nachbarschaft im Durchspiel-Test (It. 42).
+# EIN Ort fuer "welches Feld liegt unter diesem Bildpunkt". Seit It. 87 fuer
+# beide Ansichten dieselbe Rechnung (`_map_point_at`): die Raumkamera ist
+# orthogonal, also ist auch dort alles eine Division, nur senkrecht mit
+# anderem Massstab. Damit stimmt der Tipp auch, bevor das erste Bild
+# gezeichnet ist. `test_world3d` haelt die Rechnung gegen den echten
+# Kamerastrahl (WorldMap3D.tile_at).
 func _tile_at_pixel(pos: Vector2) -> Vector2i:
-	var t: Vector2i
-	if _map3d_on and _map3d != null:
-		t = _map3d.tile_at(pos, _map_area.size)
-	else:
-		var local: Vector2 = pos - _map_origin()
-		t = Vector2i(int(floor(local.x / _tile_size)),
-			int(floor(local.y / _tile_size)))
+	var t := Vector2i(_map_point_at(pos).floor())
 	if t.x < 0 or t.x >= MAP_WIDTH or t.y < 0 or t.y >= MAP_HEIGHT:
 		_set_status("Tap außerhalb (%d,%d)" % [t.x, t.y])
 		return Vector2i(-1, -1)
@@ -2572,14 +2750,16 @@ func _tile_at_pixel(pos: Vector2) -> Vector2i:
 # Zuegen gruen geblieben. Dieselbe Falle wie die nachgebaute Nachbarschaft
 # in It. 42.
 func _pixel_of_tile(cell: Vector2i) -> Vector2:
-	if _map3d_on and _map3d != null:
-		return _map3d.project_cell(cell, 0.0)
-	return _map_origin() + Vector2(float(cell.x) + 0.5, float(cell.y) + 0.5) \
-		* _tile_size
+	return _pixel_of_point(Vector2(cell) + Vector2(0.5, 0.5))
 
 
 func _handle_tap(pos: Vector2) -> void:
 	if _modal_open():
+		return
+	# Laeuft der Held gerade, heisst ein Tipp "mach hin" - er bringt ihn ans
+	# Ziel, statt ein zweites zu waehlen.
+	if _walking:
+		_walk_finish()
 		return
 	if _tile_size <= 0.0:
 		_set_status("Tap ignoriert: tile_size=0")
@@ -2639,6 +2819,31 @@ func _handle_tap(pos: Vector2) -> void:
 		_set_status("Tap zu teuer: %d > %d Punkte" % [cost, _hero.mp])
 		return
 
+	_walk_to(target, _fights_at(target, target_city_idx),
+		_arrive.bind(target, cost, target_city_idx))
+
+
+# Wartet auf dem Zielfeld ein Kampf? Dann haelt der Held DAVOR an. Dieselben
+# vier Faelle wie in _arrive.
+func _fights_at(target: Vector2i, city_idx: int) -> bool:
+	if _monster_at(target) >= 0 or _ai_index_at(target) >= 0:
+		return true
+	var oi: int = _object_at(target)
+	if oi >= 0:
+		var o: Dictionary = _objects[oi]
+		var mine_own: bool = int(o["kind"]) == OBJECT_MINE \
+			and int(o.get("owner", OWNER_NEUTRAL)) == OWNER_HERO
+		if not mine_own and int(o.get("guard", 0)) > 0:
+			return true
+	if city_idx >= 0 and int(_cities[city_idx]["owner"]) != OWNER_HERO:
+		return not Garrison.is_empty(
+			_cities[city_idx].get("garrison_army", {}) as Dictionary)
+	return false
+
+
+# Was am Zielfeld passiert: Kampf, Einsammeln, Einnehmen oder nur ankommen.
+# Laeuft NACH dem Weg (oder sofort, wenn das Laufen abgeschaltet ist).
+func _arrive(target: Vector2i, cost: int, target_city_idx: int) -> void:
 	# Terrain-Id des Zielfelds bestimmt Obstacle-Generierung im Taktikkampf
 	# (Wald -> Baumstamm/Busch, Berg -> Stein, Sumpf -> Sumpf, etc.).
 	var battle_terrain: int = int((_map["tiles"] as Array)[target.y * MAP_WIDTH + target.x])
@@ -2751,6 +2956,183 @@ func _handle_tap(pos: Vector2) -> void:
 		_set_status("Stadt %s (%d Punkte)" % [FACTION_NAMES[fid2], cost])
 	else:
 		_set_status("Zug -> (%d,%d) für %d Punkte" % [target.x, target.y, cost])
+
+
+# --- Laufen (It. 87) ------------------------------------------------------
+
+func _walk_to(target: Vector2i, fights: bool, then: Callable) -> void:
+	var blocked: Dictionary = {}
+	for m in _monsters:
+		blocked[Vector2i((m as Dictionary)["pos"])] = true
+	var path: Array = Move.path_from_costs(_costs, _hero.position, target,
+		_map["tiles"], MAP_WIDTH, Skills.pathfinding_tier(_hero.skills), blocked)
+	if path.size() < 2:
+		then.call()
+		return
+	if fights:
+		path.pop_back()
+	if walk_step_sec <= 0.0:
+		# Dasselbe Ergebnis wie mit Animation, nur ohne Zeit - auch der
+		# Nebel am Wegrand gehoert dazu.
+		for c in path:
+			_walk_reveal(c)
+		then.call()
+		return
+	_walk_hero = _hero
+	_walk_target = target
+	_walk_follow = true
+	if path.size() == 1:
+		_face(Vector2(target - (path[0] as Vector2i)))
+	_walk_begin(path, then)
+
+
+func _walk_begin(path: Array, then: Callable) -> void:
+	_walk_path = path
+	_walk_then = then
+	_walk_t = 0.0
+	_walk_seen = 0
+	_walk_pos = Vector2(path[0] as Vector2i)
+	if path.size() < 2:
+		# Der Gegner steht direkt nebenan.
+		then.call()
+		return
+	_walking = true
+	set_process(true)
+	_request_redraw()
+
+
+func _process(delta: float) -> void:
+	if not _walking:
+		set_process(false)
+		return
+	# Deckel: nach einem Ruckler soll der Held nicht drei Felder springen.
+	var dt: float = minf(delta, 0.05)
+	_walk_t += dt / maxf(0.001, walk_step_sec)
+	var last: int = _walk_path.size() - 1
+	if _walk_t >= float(last):
+		_walk_finish()
+		return
+	var i: int = int(_walk_t)
+	var a := Vector2(_walk_path[i] as Vector2i)
+	var b := Vector2(_walk_path[i + 1] as Vector2i)
+	_walk_pos = a.lerp(b, _walk_t - float(i))
+	_face(b - a)
+	while _walk_seen <= i:
+		_walk_reveal(_walk_path[_walk_seen])
+		_walk_seen += 1
+		_map3d_dirty = true
+	if _walk_follow:
+		_walk_follow_view(dt)
+	_request_view_redraw()
+
+
+# Ans Wegende springen und ausfuehren, was dort wartet.
+func _walk_finish() -> void:
+	if not _walking:
+		return
+	_walking = false
+	set_process(false)
+	while _walk_seen < _walk_path.size():
+		_walk_reveal(_walk_path[_walk_seen])
+		_walk_seen += 1
+	var end: Vector2i = _walk_path[_walk_path.size() - 1]
+	if _walk_path.size() >= 2:
+		_face(Vector2(end - (_walk_path[_walk_path.size() - 2] as Vector2i)))
+	_walk_pos = Vector2(end)
+	if end == _walk_target:
+		_walk_hero = null
+	else:
+		_face(Vector2(_walk_target - end))
+	var then: Callable = _walk_then
+	_walk_then = Callable()
+	if then.is_valid():
+		then.call()
+	_request_redraw()
+
+
+# Nach einem Kampf: gewonnen -> der Held tritt auf das Feld. In jedem
+# anderen Fall steht er dort, wo ihn die Regeln hingestellt haben (Flucht
+# und Niederlage enden in der eigenen Stadt).
+func _walk_settle() -> void:
+	if _walk_hero == null or _walking:
+		return
+	var h: Hero = _walk_hero
+	var from := Vector2i(_walk_pos)
+	if h.position == _walk_target and from != _walk_target and _heroes.has(h):
+		_walk_begin([from, _walk_target], Callable())
+	else:
+		_walk_reset()
+	_request_redraw()
+
+
+func _walk_reset() -> void:
+	_walking = false
+	_walk_hero = null
+	_walk_then = Callable()
+	_walk_path = []
+	set_process(false)
+
+
+# Was der Held unterwegs sieht, bleibt aufgedeckt. Vorher deckte nur das
+# Ziel auf - folgerichtig, solange er dorthin gesprungen ist.
+func _walk_reveal(cell: Vector2i) -> void:
+	_fog_mark(_fog_player, cell, _hero_sight_of(_hero))
+
+
+# Den Laeufer im Bild halten: sanft nachziehen, sobald er in die aeusseren
+# 30 Prozent kommt.
+func _walk_follow_view(dt: float) -> void:
+	var at: Vector2 = _pixel_of_point(_walk_pos + Vector2(0.5, 0.5))
+	var area: Vector2 = _map_area.size
+	var inner := Rect2(area * 0.3, area * 0.4)
+	var want: Vector2 = at.clamp(inner.position, inner.end)
+	var d: Vector2 = (at - want) * (1.0 - exp(-8.0 * dt))
+	if d.length() < 0.5:
+		return
+	_view_offset -= Vector2(d.x, d.y / _view_vscale())
+	_clamp_view_offset()
+
+
+func _face(dir: Vector2) -> void:
+	if _walk_hero == null or dir == Vector2.ZERO:
+		return
+	var want: float = atan2(dir.x, dir.y)
+	var id: int = _walk_hero.get_instance_id()
+	# Weich drehen statt springen - ausser im Stand.
+	_facing[id] = want if not _walking \
+		else lerp_angle(_facing_of(_walk_hero), want, 0.35)
+
+
+func _facing_of(h: Hero) -> float:
+	return float(_facing.get(h.get_instance_id(), PI * 0.12))
+
+
+# Zwei Huepfer je Feld: die Figur ist starr, ohne das glitte sie wie ein
+# Spielstein.
+func _walk_hop() -> float:
+	return absf(sin(_walk_t * TAU)) * 0.07 if _walking else 0.0
+
+
+func _hero_ring_color(h: Hero) -> Color:
+	return Color(1.0, 0.92, 0.45) if h == _hero else Color(0.75, 0.70, 0.45)
+
+
+# Knoepfe waehrend des Laufens: erst ankommen, dann handeln. Wartet am Ziel
+# ein Kampf, gewinnt der Kampf - der Knopf tut dann nichts.
+func _walk_settled() -> bool:
+	if _walking:
+		_walk_finish()
+	return _walk_hero == null or _walking
+
+
+func _on_end_turn_pressed() -> void:
+	if _walk_settled():
+		_on_end_turn()
+
+
+func _on_hero_btn() -> void:
+	if _walk_settled():
+		_open_hero_panel()
 
 
 func _city_at(p: Vector2i) -> int:
@@ -3225,6 +3607,7 @@ func _open_battle(opp_name: String, opp_army: int, allow_flee: bool, terrain_id:
 		# vorher eingehaengte Skelette waeren wieder verschwunden.
 		if hero_fought and String(result.get("outcome", "")) == "victory":
 			_apply_necromancy(int(result.get("enemy_killed_hp", 0)))
+		_walk_settle()
 		overlay.queue_free()
 	)
 	if overlay.has_method("set_battle"):
@@ -3416,8 +3799,7 @@ func _ensure_hero_in_view() -> void:
 	if _hero == null or _map_area == null:
 		return
 	var area: Vector2 = _map_area.size
-	var hero_world: Vector2 = Vector2(_hero.position.x, _hero.position.y) * _tile_size + Vector2(_tile_size, _tile_size) * 0.5
-	var on_screen: Vector2 = hero_world + _view_offset
+	var on_screen: Vector2 = _pixel_of_tile(_hero.position)
 	var margin: float = _tile_size
 	var off: bool = (on_screen.x < margin or on_screen.x > area.x - margin
 		or on_screen.y < margin or on_screen.y > area.y - margin)
@@ -4512,6 +4894,7 @@ func _draw_map3d_labels() -> void:
 	var px: float = _map3d.cell_pixels()
 	if px <= 1.0:
 		return
+	_draw_hero_pointer()
 	var labels: Dictionary = _guard_labels()
 	for cell in labels.keys():
 		var e: Dictionary = labels[cell]
@@ -4531,6 +4914,24 @@ func _draw_map3d_labels() -> void:
 		var at: Vector2 = ctr + Vector2(-sz.x * 0.5, sz.y * 0.32)
 		_map_area.draw_string(font, at, txt, HORIZONTAL_ALIGNMENT_CENTER, -1,
 			size, e["color"] as Color)
+
+
+# Pfeil ueber dem aktiven Helden. Flach gezeichnet, also nie von Berg oder
+# Baum verdeckt: wo man steht, darf man nicht suchen muessen.
+func _draw_hero_pointer() -> void:
+	if _hero == null:
+		return
+	var at: Vector2 = _walk_pos if _hero == _walk_hero else Vector2(_hero.position)
+	var s: float = clampf(_tile_size * 0.17, 12.0, 30.0)
+	var tip: Vector2 = _pixel_of_point(at + Vector2(0.5, 0.5)) \
+		- Vector2(0.0, _tile_size * 0.80)
+	var o: float = s * 0.28
+	_map_area.draw_colored_polygon(PackedVector2Array([
+		tip + Vector2(0, o * 1.6), tip + Vector2(-s - o * 1.3, -s * 1.2 - o),
+		tip + Vector2(s + o * 1.3, -s * 1.2 - o)]), Color(0.06, 0.05, 0.02, 0.85))
+	_map_area.draw_colored_polygon(PackedVector2Array([
+		tip, tip + Vector2(-s, -s * 1.2), tip + Vector2(s, -s * 1.2)]),
+		Color(1.0, 0.86, 0.30))
 
 
 func _map3d_ctx() -> Dictionary:
@@ -4573,12 +4974,13 @@ func _map3d_ctx() -> Dictionary:
 	var heroes_out: Array = []
 	for i in range(_heroes.size()):
 		var hh: Hero = _heroes[i] as Hero
-		if hh == null:
+		# Der Laeufer steht in eigenen Knoten (`set_walker`).
+		if hh == null or hh == _walk_hero:
 			continue
 		heroes_out.append({
 			"pos": hh.position,
-			"color": Color(1.0, 0.92, 0.45) if i == _active_hero
-				else Color(0.75, 0.70, 0.45),
+			"rot": _facing_of(hh),
+			"color": _hero_ring_color(hh),
 		})
 	var enemies_out: Array = []
 	for e in _enemies:
@@ -6628,6 +7030,9 @@ func _on_help() -> void:
 
 
 func _on_back() -> void:
+	# Einen laufenden Marsch zu Ende bringen, sonst ginge er verloren.
+	if _walking and _walk_path[_walk_path.size() - 1] == _walk_target:
+		_walk_finish()
 	# ERST SICHERN. Vorher ging der Weg ins Hauptmenue ohne Speichern, und
 	# alles seit dem letzten Tagesende war weg - auf einem Handy ist
 	# "kurz rausgehen" der Normalfall, nicht die Ausnahme.
@@ -6807,6 +7212,9 @@ func _restore_state(d: Dictionary) -> bool:
 		_recompute_fog_ai(i)
 	_recompute_costs()
 	_update_labels()
+	# _start hat auf den Startplatz gezielt, der Held steht woanders.
+	if _hero != null:
+		_center_view_on(_hero.position)
 	_request_redraw()
 	_set_status("Spielstand geladen - Tag %d" % _day_num())
 	return true
@@ -6816,5 +7224,8 @@ func _restore_state(d: Dictionary) -> bool:
 # NOTIFICATION_APPLICATION_PAUSED kommt beim Backgrounding (Home-Button),
 # WM_CLOSE_REQUEST beim regulaeren Beenden.
 func _notification(what: int) -> void:
+	# Wechselt die App mitten in einer Geste, kommt das Loslassen nie an.
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_touch_reset()
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_save_now()
