@@ -111,4 +111,4 @@ static func luck_factor(luck: int, rng: RandomNumberGenerator) -> float:
 
 # Anzeigetext fuer die Kampf-Kopfzeile, z.B. "Moral +1 Glueck +2".
 static func status_text(morale: int, luck: int) -> String:
-	return "Moral %+d Glueck %+d" % [morale, luck]
+	return "Moral %+d Glück %+d" % [morale, luck]

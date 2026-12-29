@@ -523,7 +523,7 @@ func _tactics_tap(cell: Vector2i) -> void:
 			continue
 		if Vector2i(s["pos"]) == cell:
 			_tactics_pick = i
-			_set_action("%s gewaehlt - Zielfeld antippen."
+			_set_action("%s gewählt - Zielfeld antippen."
 				% UnitType.name_of(String(s["type"])))
 			_refresh()
 			return
@@ -671,7 +671,7 @@ func _damage_wall(pos: Vector2i, dmg: int) -> String:
 		for o in _obstacles:
 			if Vector2i(o["pos"]) == pos:
 				o["hp"] = left
-		return "Mauer broeckelt"
+		return "Mauer bröckelt"
 	_wall_hp.erase(pos)
 	_ob_map.erase(pos)
 	var keep: Array = []
@@ -1480,7 +1480,7 @@ func _open_spell_book() -> void:
 	var cancel := Button.new()
 	cancel.custom_minimum_size = Vector2(0, 100)
 	cancel.add_theme_font_size_override("font_size", 30)
-	cancel.text = "Zurueck"
+	cancel.text = "Zurück"
 	cancel.pressed.connect(func(): _spell_panel.visible = false)
 	vb.add_child(cancel)
 	_spell_panel.visible = true
@@ -1566,7 +1566,7 @@ func _try_cast_on(cell: Vector2i) -> bool:
 			target = s
 			break
 	if target.is_empty():
-		_set_action("Kein gueltiges Ziel dort.")
+		_set_action("Kein gültiges Ziel dort.")
 		return true
 	# Untote erwecken geht nur auf untote Stacks - so steht es in
 	# spells.json, und ohne die Pruefung waere der Zauber auf jedem Stack
@@ -1594,9 +1594,9 @@ func _cast(spell_id: String, target: Dictionary) -> void:
 	if not st.is_empty():
 		Fx.add(target, String(st["status"]), int(st["rounds"]))
 		Vfx.popup(_fx, Vector2i(target["pos"]), name, Color(0.75, 0.70, 1.0))
-		msg = "%s auf %s: %s fuer %d Runden" % [name,
+		msg = "%s auf %s: %s für %d Runden" % [name,
 			UnitType.name_of(String(target["type"])),
-			String(st["status"]), int(st["rounds"])]
+			Fx.label(String(st["status"])), int(st["rounds"])]
 	elif Spl.damage_of(spell_id, _p_power) > 0:
 		# Feuerschutz halbiert Feuer-Zauber (It. 43). Der Faktor kommt aus
 		# StatusFx, damit die Zahl dort steht, wo alle Status-Zahlen stehen.
@@ -2116,7 +2116,7 @@ func _try_attack_wall(active: Dictionary, cell: Vector2i) -> bool:
 	if not UnitType.has_ability(uid, "attack_wall"):
 		return false
 	var res: String = _damage_wall(cell, 1)
-	_set_action("%s schlaegt gegen die Mauer: %s" % [UnitType.name_of(uid), res])
+	_set_action("%s schlägt gegen die Mauer: %s" % [UnitType.name_of(uid), res])
 	_end_player_turn()
 	return true
 
@@ -2163,8 +2163,8 @@ func _try_attack_enemy(e_idx: int) -> void:
 		var suffix: String = "  (halb: Baumstamm)" if bool(mod["halve"]) else ""
 		var shot_txt: String = "%d Schaden, %s" % [dmg, _fallen(killed)]
 		if fired > 1:
-			shot_txt = "%d Schuesse, %s" % [fired, shot_txt]
-		_set_action("%s beschiesst %s: %s%s%s  (noch %d Schuss)" % [
+			shot_txt = "%d Schüsse, %s" % [fired, shot_txt]
+		_set_action("%s beschießt %s: %s%s%s  (noch %d Schuss)" % [
 			atk_s, def_s, shot_txt, suffix, extra, int(active["shots_left"])])
 		_end_player_turn()
 		return
@@ -2184,13 +2184,13 @@ func _try_attack_enemy(e_idx: int) -> void:
 				best_d = dist
 				best = n
 	if best.x < 0:
-		_set_action("Ausser Reichweite.")
+		_set_action("Außer Reichweite.")
 		return
 	# Anmarsch zaehlt fuer den Jousting-Bonus.
 	active["tiles_moved"] = best_d
 	Vfx.moved(_fx, Vector2i(active["pos"]), best, String(active["type"]), 0)
 	active["pos"] = best
-	_set_action("%s rueckt vor und greift %s an: %s"
+	_set_action("%s rückt vor und greift %s an: %s"
 		% [atk_s, def_s, _melee_exchange(active, estack)])
 	_end_player_turn()
 
@@ -2310,8 +2310,8 @@ func _ai_turn() -> void:
 			var suffix: String = "  (halb: Baumstamm)" if bool(mod["halve"]) else ""
 			var shot_txt: String = "%d Schaden, %s" % [dmg, _fallen(killed)]
 			if fired > 1:
-				shot_txt = "%d Schuesse, %s" % [fired, shot_txt]
-			_set_action("Gegnerischer %s beschiesst %s: %s%s%s"
+				shot_txt = "%d Schüsse, %s" % [fired, shot_txt]
+			_set_action("Gegnerischer %s beschießt %s: %s%s%s"
 				% [atk_s, def_s, shot_txt, suffix, extra])
 			_rebuild_order()
 			if _check_end(): return
@@ -2502,7 +2502,7 @@ func _dmg(attacker: Dictionary, defender: Dictionary, melee_penalty: bool,
 			dmg = max(1, int(float(dmg) * _last_luck))
 			# Einblendung am ZIEL, weil dort auch die Schadenszahl steht.
 			if _last_luck > 1.0:
-				Vfx.popup(_fx, Vector2i(defender["pos"]), "Glueck!",
+				Vfx.popup(_fx, Vector2i(defender["pos"]), "Glück!",
 					Color(1.0, 0.88, 0.35))
 			else:
 				Vfx.popup(_fx, Vector2i(defender["pos"]), "Pech!",
@@ -2604,7 +2604,7 @@ func _on_wait() -> void:
 		_advance()
 		return
 	active["waited"] = true
-	_set_action("%s wartet und zieht spaeter in der Runde."
+	_set_action("%s wartet und zieht später in der Runde."
 		% UnitType.name_of(String(active["type"])))
 	_rebuild_order()
 	if _check_end(): return

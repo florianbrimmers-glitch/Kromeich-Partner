@@ -215,7 +215,7 @@ func _build_hud() -> void:
 	add_child(_hire_btn)
 
 	var close_btn := Button.new()
-	close_btn.text = "Schliessen"
+	close_btn.text = "Schließen"
 	close_btn.add_theme_font_size_override("font_size", 30)
 	close_btn.custom_minimum_size = Vector2(220, 90)
 	close_btn.anchor_left = 1.0
@@ -1166,7 +1166,7 @@ func _build_build_panel() -> void:
 	row.add_theme_constant_override("separation", 18)
 	vb.add_child(row)
 	var cancel := Button.new()
-	cancel.text = "Schliessen"
+	cancel.text = "Schließen"
 	cancel.pressed.connect(_close_build_panel)
 	_build_btn = Button.new()
 	_build_btn.text = "Bauen"
@@ -1259,7 +1259,7 @@ func _build_trade_panel() -> void:
 	vb.add_child(spacer)
 
 	var close_btn := Button.new()
-	close_btn.text = "Schliessen"
+	close_btn.text = "Schließen"
 	close_btn.custom_minimum_size = Vector2(0, 96)
 	close_btn.add_theme_font_size_override("font_size", 30)
 	close_btn.pressed.connect(func() -> void: _trade_panel.visible = false)
@@ -1372,7 +1372,7 @@ func _build_recruit_panel() -> void:
 	vb.add_child(spacer)
 
 	var close_btn := Button.new()
-	close_btn.text = "Schliessen"
+	close_btn.text = "Schließen"
 	close_btn.custom_minimum_size = Vector2(0, 96)
 	close_btn.add_theme_font_size_override("font_size", 30)
 	close_btn.pressed.connect(func() -> void: _recruit_panel.visible = false)
@@ -1435,7 +1435,7 @@ func _build_garrison_panel() -> void:
 	vb.add_child(spacer)
 
 	var close_btn := Button.new()
-	close_btn.text = "Schliessen"
+	close_btn.text = "Schließen"
 	close_btn.custom_minimum_size = Vector2(0, 96)
 	close_btn.add_theme_font_size_override("font_size", 30)
 	close_btn.pressed.connect(func() -> void: _gar_panel.visible = false)
@@ -1454,7 +1454,7 @@ func _fill_garrison_rows() -> void:
 	_gar_title.text = "Garnison %s" % Garrison.summary(gar)
 	if not here:
 		var hint := Label.new()
-		hint.text = "Held ist nicht in der Stadt - Tauschen nicht moeglich.\nRekruten wandern direkt in die Garnison."
+		hint.text = "Held ist nicht in der Stadt - Tauschen nicht möglich.\nRekruten wandern direkt in die Garnison."
 		hint.add_theme_font_size_override("font_size", 26)
 		_gar_rows.add_child(hint)
 	# Alle Einheiten, die auf einer der beiden Seiten vorkommen.

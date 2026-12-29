@@ -46,7 +46,7 @@ const TERRAIN_LOOK := [
 	{"name": "Gebirge", "pal": [Color(0.33, 0.33, 0.27), Color(0.40, 0.39, 0.32),
 		Color(0.46, 0.45, 0.37), Color(0.38, 0.40, 0.25), Color(0.36, 0.33, 0.28)],
 		"dirt": 0.62, "rock": 1.0, "autumn": 1, "green": 0.3, "bare": 2, "trees": 0},
-	{"name": "Kueste", "pal": [Color(0.55, 0.47, 0.31), Color(0.63, 0.55, 0.37),
+	{"name": "Küste", "pal": [Color(0.55, 0.47, 0.31), Color(0.63, 0.55, 0.37),
 		Color(0.70, 0.62, 0.43), Color(0.45, 0.45, 0.27), Color(0.50, 0.40, 0.27)],
 		"dirt": 0.66, "rock": 0.9, "autumn": 0, "green": 0.2, "bare": 3, "trees": 0},
 	{"name": "Sumpf", "pal": [Color(0.17, 0.22, 0.13), Color(0.22, 0.28, 0.16),

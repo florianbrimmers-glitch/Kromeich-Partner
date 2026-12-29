@@ -55,7 +55,7 @@ func stream_for(name: String) -> AudioStream:
 	if ResourceLoader.exists(path):
 		st = load(path) as AudioStream
 	else:
-		push_warning("Geraeusch fehlt: " + path)
+		push_warning("Geräusch fehlt: " + path)
 	_cache[name] = st
 	return st
 

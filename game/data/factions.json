@@ -4,7 +4,7 @@
   "factions": [
     {
       "id": "menschen",
-      "display_name": "Koenigreich der Menschen",
+      "display_name": "Königreich der Menschen",
       "theme": "ausgewogen, Kavallerie & Ritter",
       "starting_resources": { "gold": 10000, "wood": 10, "ore": 10, "mercury": 4, "sulfur": 4, "crystal": 4, "gems": 4 },
       "hero_classes": ["ritter", "klerikerin"],
@@ -34,7 +34,7 @@
     },
     {
       "id": "orkstaemme",
-      "display_name": "Orkstaemme",
+      "display_name": "Orkstämme",
       "theme": "Barbaren, Geschwindigkeit, Plaenkler",
       "starting_resources": { "gold": 10000, "wood": 10, "ore": 15, "mercury": 4, "sulfur": 4, "crystal": 4, "gems": 4 },
       "hero_classes": ["haeuptling", "schamanin"],

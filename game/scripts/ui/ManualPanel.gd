@@ -77,7 +77,7 @@ static func build(parent: Control, n: Dictionary) -> Panel:
 		list.add_child(body)
 
 	var close_btn := Button.new()
-	close_btn.text = "Zurueck"
+	close_btn.text = "Zurück"
 	close_btn.custom_minimum_size = Vector2(0, 96)
 	close_btn.add_theme_font_size_override("font_size", FONT_HEAD)
 	close_btn.pressed.connect(func() -> void: panel.visible = false)

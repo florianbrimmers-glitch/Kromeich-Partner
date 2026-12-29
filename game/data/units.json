@@ -30,7 +30,7 @@
         "polearm_bonus_vs_cavalry"
       ],
       "balance_source": "HotA Halberdier abgeschwaecht (def 5 statt 8). Equilibris-Prinzip: T1 nicht zu def-stark, damit T4-T7 sich lohnt.",
-      "name": "Speertraeger",
+      "name": "Speerträger",
       "short": "Sp"
     },
     {
@@ -137,7 +137,7 @@
         "no_melee_penalty"
       ],
       "balance_source": "Zealot. Shots 12 statt 24 (HoMM3), um Fernkampf-Dominanz zu drosseln.",
-      "name": "Moench",
+      "name": "Mönch",
       "short": "Mo"
     },
     {
@@ -649,7 +649,7 @@
         "ranged"
       ],
       "balance_source": "Orc Chieftain. Shots 10 (HoMM3: 24). Equilibris-Prinzip: nur eine Fraktion darf Fernkampf-Dominanz haben. Pass 10: Growth 8->9 (Orks lagen nach dem Waldvolk-Trim hinten).",
-      "name": "Orkschuetze",
+      "name": "Orkschütze",
       "short": "Os"
     },
     {

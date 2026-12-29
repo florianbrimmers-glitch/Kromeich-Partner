@@ -92,7 +92,7 @@ static func for_week(map_seed: int, week: int, unit_ids: Array) -> Dictionary:
 		return {
 			"kind": KIND_UNIT, "unit": uid,
 			"title": "Woche des %s" % name,
-			"detail": "%s wachsen diese Woche doppelt - in ALLEN Staedten." % name,
+			"detail": "%s wachsen diese Woche doppelt - in ALLEN Städten." % name,
 		}
 	if kind == KIND_PLAGUE:
 		return {"kind": KIND_PLAGUE, "unit": "",

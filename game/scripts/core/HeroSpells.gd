@@ -17,6 +17,8 @@ extends RefCounted
 # erst ein Grundsystem und wird dem Spieler NICHT angeboten - ein Zauber,
 # der nichts tut, ist schlimmer als kein Zauber.
 
+const StatusFx := preload("res://scripts/core/StatusFx.gd")
+
 const DATA_PATH := "res://data/spells.json"
 
 # Mana: HoMM3-Regel, Wissen x 10. Damit tut `knowledge` endlich etwas.
@@ -203,7 +205,7 @@ const NAMES := {
 	"heal": "Heilen", "haste": "Eile", "slow": "Verlangsamen",
 	"stone_skin": "Steinhaut", "magic_arrow": "Magischer Pfeil",
 	"fire_bolt": "Feuerblitz", "fireball": "Feuerball",
-	"weakness": "Schwaeche", "curse": "Fluch", "blind": "Blenden",
+	"weakness": "Schwäche", "curse": "Fluch", "blind": "Blenden",
 	"bless": "Segen", "prayer": "Gebet", "shield": "Schild",
 	"counterstrike": "Konterschlag", "animate_dead": "Untote erwecken",
 	# It. 43
@@ -285,7 +287,7 @@ static func schools_for_faction(faction_index: int) -> Array:
 					out = (e.get("affinity_schools", []) as Array).duplicate()
 					break
 	if out.is_empty():
-		push_warning("keine affinity_schools fuer " + fid)
+		push_warning("keine affinity_schools für " + fid)
 	_schools_cache[fid] = out
 	return out
 
@@ -337,6 +339,6 @@ static func book_line(spell_id: String, power: int) -> String:
 		var st: Dictionary = status_of(spell_id)
 		if not st.is_empty():
 			var scope: String = "ganze Armee" if not needs_target(spell_id) else ""
-			parts.append("%s, %d Runden%s" % [String(st["status"]),
+			parts.append("%s, %d Runden%s" % [StatusFx.label(String(st["status"])),
 				int(st["rounds"]), (" (" + scope + ")") if scope != "" else ""])
 	return "  -  ".join(parts)

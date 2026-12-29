@@ -24,5 +24,5 @@ static func build_men_vs_orks() -> Dictionary:
 		"side0": s0,
 		"side1": s1,
 		"label0": "Menschen",
-		"label1": "Orkstaemme",
+		"label1": "Orkstämme",
 	}

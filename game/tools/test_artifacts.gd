@@ -300,7 +300,7 @@ func _test_take_and_swap() -> void:
 		for c3 in vb2.get_children():
 			var cc: Control = c3 as Control
 			used += cc.get_rect().size.y
-			if cc is Button and String((cc as Button).text) == "Schliessen":
+			if cc is Button and String((cc as Button).text) == "Schließen":
 				closer = cc
 		used += float(vb2.get_child_count() - 1) * 16.0
 		_check(used <= vb2.get_rect().size.y + 1.0,

@@ -145,7 +145,7 @@ func _build_new_game_panel() -> void:
 	vb.add_child(title)
 
 	var flabel := Label.new()
-	flabel.text = "Fraktion waehlen:"
+	flabel.text = "Fraktion wählen:"
 	flabel.add_theme_font_size_override("font_size", 30)
 	vb.add_child(flabel)
 
@@ -176,7 +176,7 @@ func _build_new_game_panel() -> void:
 	vb.add_child(spacer)
 
 	var close_btn := Button.new()
-	close_btn.text = "Zurueck"
+	close_btn.text = "Zurück"
 	close_btn.custom_minimum_size = Vector2(0, 100)
 	close_btn.add_theme_font_size_override("font_size", 30)
 	close_btn.pressed.connect(func() -> void: _new_game_panel.visible = false)

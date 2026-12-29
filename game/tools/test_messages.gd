@@ -15,6 +15,7 @@ extends SceneTree
 # als ein Kuerzel. Gemessen wird in Geraetegroesse.
 
 const TBS := preload("res://scripts/ui/TacticalBattleScreen.gd")
+const Fx := preload("res://scripts/core/StatusFx.gd")
 const Art := preload("res://scripts/core/Artifacts.gd")
 
 const DEVICE_W := 1080
@@ -26,6 +27,7 @@ var _done: Array = []
 
 func _init() -> void:
 	await _test_no_abbreviations()
+	_test_umlauts()
 	await _test_widths()
 
 	var missing: Array = []
@@ -49,6 +51,64 @@ func _check(cond: bool, msg: String) -> void:
 	if not cond:
 		_fails += 1
 	print(("[OK]   " if cond else "[FAIL] ") + msg)
+
+
+
+# Sichtbare Texte tragen echte Umlaute (It. 86), Kennungen nicht. Geprueft
+# wird jede Zeichenkette im Spielcode, in Szenen und in den Anzeigefeldern
+# der Daten - ein neuer Text mit "ae" faellt damit sofort auf.
+const NO_UMLAUT := ["duell", "aoe", "heroes", "zuerst", "true", "queue",
+	"value", "blue"]
+
+
+func _test_umlauts() -> void:
+	print("== Umlaute ==")
+	var files: Array = []
+	for dir in ["res://scripts/core", "res://scripts/ui", "res://scenes", "res://data"]:
+		for fn in DirAccess.get_files_at(dir):
+			if fn.get_extension() in ["gd", "tscn", "json"]:
+				files.append(dir + "/" + fn)
+	var tok := RegEx.create_from_string("\"(?:\\\\.|[^\"\\\\])*\"|#[^\\n]*")
+	var field := RegEx.create_from_string(
+		"\"(?:name|display_name|description|title)\"\\s*:\\s*(\"(?:\\\\.|[^\"\\\\])*\")")
+	var ident := RegEx.create_from_string("^(?:[a-z0-9_%.\\-]*|\\S*[/_]\\S*|#\\S*)$")
+	var esc := RegEx.create_from_string("\\\\.")
+	var word := RegEx.create_from_string("[A-Za-z]+")
+	var bad := RegEx.create_from_string(
+		"(?i)ae|oe|(?<![aeq])ue|^(?:gross|schliess|schiess|beschiess|ausser|weiss)")
+	var found: Array = []
+	var seen: int = 0
+	for path in files:
+		var src: String = FileAccess.get_file_as_string(path)
+		var json: bool = String(path).ends_with(".json")
+		for m in (field if json else tok).search_all(src):
+			var t: String = m.get_string(1 if json else 0)
+			if not t.begins_with("\""):
+				continue
+			t = t.substr(1, t.length() - 2)
+			# Knotennamen sind Kennungen.
+			if src.substr(m.get_start() - 8, 8).ends_with(".name = "):
+				continue
+			if ident.search(t) != null:
+				continue
+			seen += 1
+			for w in word.search_all(esc.sub(t, " ", true)):
+				var low: String = w.get_string().to_lower()
+				if bad.search(low) != null and not NO_UMLAUT.any(
+						func(k: String) -> bool: return low.contains(k)):
+					found.append("%s: %s" % [String(path).get_file(), w.get_string()])
+	for id in Fx.MARKERS:
+		if bad.search(Fx.label(String(id))) != null:
+			found.append("Status " + Fx.label(String(id)))
+	_check(seen > 500, "die Suche findet Texte (%d)" % seen)
+	_check(found.is_empty(), "keine Umschreibungen in Texten (%s)" % str(found))
+	# Die Schrift muss sie auch zeigen koennen.
+	var missing: Array = []
+	for c in "äöüÄÖÜß":
+		if not ThemeDB.fallback_font.has_char(c.unicode_at(0)):
+			missing.append(c)
+	_check(missing.is_empty(), "die Schrift kennt alle Umlaute (%s)" % str(missing))
+	_done.append("_test_umlauts")
 
 
 # Die Kuerzel duerfen im SPIELERTEXT nicht wiederkommen. Geprueft wird

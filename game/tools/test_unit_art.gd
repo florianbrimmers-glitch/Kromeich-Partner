@@ -286,7 +286,7 @@ func _test_hero_panel() -> void:
 	for c in (rows[0] as HBoxContainer).get_children():
 		if c is Label:
 			first_text = (c as Label).text
-	_check(first_text.contains("Speertraeger"),
+	_check(first_text.contains("Speerträger"),
 		"nach Tier sortiert, T1 oben ('%s')" % first_text.split("\n")[0])
 	# Werte des Helden stehen mit drauf.
 	var stats = wm.get("_hero_panel_stats")
@@ -354,7 +354,7 @@ func _test_hero_panel() -> void:
 		for c3 in vb.get_children():
 			var cc: Control = c3 as Control
 			used += cc.get_rect().size.y
-			if cc is Button and String((cc as Button).text) == "Schliessen":
+			if cc is Button and String((cc as Button).text) == "Schließen":
 				closer = cc
 		used += float(vb.get_child_count() - 1) * 16.0   # separation
 		_check(used <= vb.get_rect().size.y + 1.0,

@@ -73,7 +73,7 @@ func _test_data() -> void:
 	print("== skills.json + Effekt-Werte ==")
 	var defs: Array = Skills.secondary_defs()
 	_check(defs.size() == 12, "12 Sekundaer-Skills geladen (sind %d)" % defs.size())
-	_check(Skills.display_name("leadership") == "Fuehrung",
+	_check(Skills.display_name("leadership") == "Führung",
 		"Anzeigename kommt aus der JSON (ist '%s')" % Skills.display_name("leadership"))
 
 	# Die Zahlen liegen im Modul als Tabelle, die Wahrheit steht als Text in

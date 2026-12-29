@@ -239,7 +239,7 @@ const BONUS_PLAN := {
 }
 # Einmalige Stat-Schreine: Art -> (Primaerwert, Anzeigename).
 const SHRINE_STATS := {
-	OBJECT_SHRINE_ATT: ["attack", "Soeldnerlager"],
+	OBJECT_SHRINE_ATT: ["attack", "Söldnerlager"],
 	OBJECT_SHRINE_DEF: ["defense", "Wehrturm"],
 	OBJECT_SHRINE_POWER: ["spell_power", "Sternwarte"],
 	OBJECT_SHRINE_KNOW: ["knowledge", "Garten der Erkenntnis"],
@@ -418,22 +418,22 @@ const FACTION_COLORS := [
 const BUILDINGS := [
 	{"id": "kaserne",  "name": "Kaserne",  "cost": {"gold": 500, "wood": 5}, "effect": "Rekruten Tier 1-2",
 		"info": "Hier wirbst du Einheiten der Stufen 1 und 2 an."},
-	{"id": "spaeher",  "name": "Spaeher",  "cost": {"gold": 300, "wood": 2}, "effect": "+2 max Schritte/Tag",
+	{"id": "spaeher",  "name": "Späher",  "cost": {"gold": 300, "wood": 2}, "effect": "+2 max Schritte/Tag",
 		"info": "Alle deine Helden laufen jeden Tag 2 Felder weiter."},
 	{"id": "markt",    "name": "Markt",    "cost": {"gold": 800, "wood": 5, "ore": 2}, "effect": "+200 Gold/Tag, Markt-Tausch",
-		"info": "Bringt jeden Tag %d Gold. Ausserdem tauschst du hier Rohstoffe.", "info_args": [INCOME_MARKT]},
+		"info": "Bringt jeden Tag %d Gold. Außerdem tauschst du hier Rohstoffe.", "info_args": [INCOME_MARKT]},
 	{"id": "schmiede", "name": "Schmiede", "cost": {"gold": 700, "ore": 5}, "effect": "Rekruten Tier 3-4", "requires": "kaserne",
 		"info": "Hier wirbst du Einheiten der Stufen 3 und 4 an."},
 	{"id": "reiterei", "name": "Reiterei", "cost": {"gold": 1000, "wood": 5, "ore": 5}, "effect": "Rekruten Tier 5-6", "requires": "schmiede",
 		"info": "Hier wirbst du Einheiten der Stufen 5 und 6 an."},
 	{"id": "wachturm", "name": "Wachturm", "cost": {"gold": 400, "ore": 5}, "effect": "+1 Kampfkraft (dauerhaft)",
-		"info": "Gibt deinen Helden dauerhaft +%d Kampfkraft. Steht hier auch eine Stadtmauer, schiesst ihr Pfeilturm staerker (+%d Schaden).", "info_args": [WACHTURM_COMBAT_BONUS, SIEGE_TOWER_WACHTURM_BONUS]},
-	{"id": "kapelle",  "name": "Kapelle",  "cost": {"gold": 500, "wood": 2, "ore": 2, "crystal": 1}, "effect": "+10 XP/Tag, +1 Glueck im Kampf",
-		"info": "Bringt dem aktiven Helden jeden Tag %d Erfahrung und gibt +%d Glueck im Kampf (hoechstens +%d).", "info_args": [KAPELLE_XP_PER_TURN, LUCK_PER_KAPELLE, LUCK_MAX]},
+		"info": "Gibt deinen Helden dauerhaft +%d Kampfkraft. Steht hier auch eine Stadtmauer, schießt ihr Pfeilturm stärker (+%d Schaden).", "info_args": [WACHTURM_COMBAT_BONUS, SIEGE_TOWER_WACHTURM_BONUS]},
+	{"id": "kapelle",  "name": "Kapelle",  "cost": {"gold": 500, "wood": 2, "ore": 2, "crystal": 1}, "effect": "+10 XP/Tag, +1 Glück im Kampf",
+		"info": "Bringt dem aktiven Helden jeden Tag %d Erfahrung und gibt +%d Glück im Kampf (höchstens +%d).", "info_args": [KAPELLE_XP_PER_TURN, LUCK_PER_KAPELLE, LUCK_MAX]},
 	{"id": "mauer",    "name": "Stadtmauer", "cost": {"gold": 1200, "ore": 10, "wood": 5}, "effect": "Belagerung: +2 Verteidigung, Pfeilturm, Angreifer braucht Bresche",
-		"info": "Schuetzt die Stadt bei Belagerung: +2 Verteidigung, ein Pfeilturm schiesst mit, und Angreifer brauchen erst eine Bresche."},
+		"info": "Schützt die Stadt bei Belagerung: +2 Verteidigung, ein Pfeilturm schießt mit, und Angreifer brauchen erst eine Bresche."},
 	{"id": "zitadelle", "name": "Zitadelle", "cost": {"gold": 2500, "wood": 10, "ore": 10, "crystal": 1}, "effect": "Rekruten Tier 7", "requires": ["reiterei", "mauer"],
-		"info": "Hier wirbst du die maechtigste Einheit deines Volkes an (Stufe 7)."},
+		"info": "Hier wirbst du die mächtigste Einheit deines Volkes an (Stufe 7)."},
 ]
 # Startvorrat (Spieler UND KI), damit Tag-1-Bauten nicht an fehlendem
 # Holz scheitern, bevor die erste Mine erobert ist.
@@ -819,7 +819,7 @@ func _start(seed_value: int, requested_faction: int = -1, ridges: bool = true) -
 
 	# Gebirgsriegel mit Paessen (It. 82) - NACH dem Gelaende, damit sie
 	# ueber Wasser, Wald und Sumpf hinweggehen und wirklich abriegeln.
-	_trace("STEP 3e2: Gebirgsriegel und Paesse")
+	_trace("STEP 3e2: Gebirgsriegel und Pässe")
 	_pass_tiles.clear()
 	var passes: Array = []
 	if _ridges_enabled:
@@ -871,7 +871,7 @@ func _start(seed_value: int, requested_faction: int = -1, ridges: bool = true) -
 	# Staedte platzieren: deterministisch, nur Gras-Felder, Mindestabstand
 	# untereinander. Spawn-Abstand wird NICHT geprueft, weil eine der
 	# Staedte selbst zum Start-Ort des Helden wird.
-	_trace("STEP 5a: Staedte platzieren")
+	_trace("STEP 5a: Städte platzieren")
 	_cities.clear()
 	var city_attempts := 0
 	while _cities.size() < CITY_COUNT and city_attempts < 400:
@@ -2285,7 +2285,7 @@ func _toggle_sound() -> void:
 	var btn := get_node_or_null(sound_toggle_path) as Button
 	if btn != null:
 		btn.text = "Ton" if on else "Stumm"
-	_set_status("Geraeusche %s" % ("an" if on else "aus"))
+	_set_status("Geräusche %s" % ("an" if on else "aus"))
 
 
 # --- Raeumliche Ansicht (It. 53) ------------------------------------------
@@ -2556,7 +2556,7 @@ func _tile_at_pixel(pos: Vector2) -> Vector2i:
 		t = Vector2i(int(floor(local.x / _tile_size)),
 			int(floor(local.y / _tile_size)))
 	if t.x < 0 or t.x >= MAP_WIDTH or t.y < 0 or t.y >= MAP_HEIGHT:
-		_set_status("Tap ausserhalb (%d,%d)" % [t.x, t.y])
+		_set_status("Tap außerhalb (%d,%d)" % [t.x, t.y])
 		return Vector2i(-1, -1)
 	return t
 
@@ -2750,7 +2750,7 @@ func _handle_tap(pos: Vector2) -> void:
 		var fid2: int = int(_cities[target_city_idx]["faction"])
 		_set_status("Stadt %s (%d Punkte)" % [FACTION_NAMES[fid2], cost])
 	else:
-		_set_status("Zug -> (%d,%d) fuer %d Punkte" % [target.x, target.y, cost])
+		_set_status("Zug -> (%d,%d) für %d Punkte" % [target.x, target.y, cost])
 
 
 func _city_at(p: Vector2i) -> int:
@@ -2837,7 +2837,7 @@ func _switch_hero(idx: int) -> void:
 	_update_labels()
 	_request_redraw()
 	Sound.play("ui_tap")
-	_set_status("Held %d von %d gewaehlt" % [idx + 1, _heroes.size()])
+	_set_status("Held %d von %d gewählt" % [idx + 1, _heroes.size()])
 
 
 # --- Wandernde Monster (It. 35) -------------------------------------------
@@ -2892,7 +2892,7 @@ func _open_chest(obj: Dictionary, obj_idx: int, h: Hero) -> String:
 		_objects.remove_at(obj_idx)
 		Sound.play("coin")
 		if art != "":
-			return "Schatz gefunden: %d Gold (%s traegst du schon)" % [
+			return "Schatz gefunden: %d Gold (%s trägst du schon)" % [
 				reward, Artifacts.name_of(art)]
 		return "Schatz gefunden: %d Gold" % reward
 	if h.equip(art):
@@ -2903,7 +2903,7 @@ func _open_chest(obj: Dictionary, obj_idx: int, h: Hero) -> String:
 	# ist an dieser Stelle schon 0), damit "Nichts tauschen" wirklich heisst,
 	# dass der Fund liegen bleibt - und nicht, dass er verfaellt.
 	_show_artifact_swap(art, h, Vector2i(obj.get("pos", Vector2i(-1, -1))))
-	return "Artefakt gefunden: %s - Ausruestung ist voll" % Artifacts.name_of(art)
+	return "Artefakt gefunden: %s - Ausrüstung ist voll" % Artifacts.name_of(art)
 
 
 # Artefakt direkt anlegen (ohne Truhe). Rueckgabe ist die Meldung. Bei
@@ -2917,7 +2917,7 @@ func _take_artifact(h: Hero, aid: String) -> String:
 	if h.equip(aid):
 		return "Artefakt gefunden: %s (%s)" % [Artifacts.name_of(aid), Artifacts.summary(aid)]
 	_show_artifact_swap(aid, h, Vector2i(-1, -1))
-	return "Artefakt gefunden: %s - Ausruestung ist voll" % Artifacts.name_of(aid)
+	return "Artefakt gefunden: %s - Ausrüstung ist voll" % Artifacts.name_of(aid)
 
 
 func _monster_unit(m: Dictionary) -> String:
@@ -2982,14 +2982,14 @@ func _apply_retreat(h: Hero, result: Dictionary) -> void:
 		# unerreichbar; die Armee ist trotzdem verloren.
 		if h != null:
 			h.army = {}
-		_set_combat("Rueckzug ohne Ziel - Armee verloren")
+		_set_combat("Rückzug ohne Ziel - Armee verloren")
 		_update_labels()
 		_request_redraw()
 		return
 	if surrendered:
-		_set_combat("KAPITULIERT: -%d G, Armee gerettet, Rueckzug in die Stadt"
+		_set_combat("KAPITULIERT: -%d G, Armee gerettet, Rückzug in die Stadt"
 			% int(result.get("surrender_cost", 0)))
-		_set_status("Kapituliert - Rueckzug in die Stadt")
+		_set_status("Kapituliert - Rückzug in die Stadt")
 	else:
 		_set_combat("GEFLOHEN: Armee verloren, Held in Sicherheit")
 		_set_status("Geflohen - die Armee ist verloren")
@@ -3464,7 +3464,7 @@ func _rescue_last_hero(idx: int) -> bool:
 	h.morale_bonus = 0
 	_active_hero = idx
 	Sound.play("defeat")
-	_set_combat("Held geschlagen - Rueckzug nach %s mit kleiner Truppe" % FACTION_NAMES[int(city.get("faction", 1))])
+	_set_combat("Held geschlagen - Rückzug nach %s mit kleiner Truppe" % FACTION_NAMES[int(city.get("faction", 1))])
 	_recompute_fog_player()
 	_recompute_costs()
 	_update_labels()
@@ -3875,7 +3875,7 @@ func _build_hero_panel() -> void:
 	scroll.add_child(_hero_panel_army)
 
 	var close_btn := Button.new()
-	close_btn.text = "Schliessen"
+	close_btn.text = "Schließen"
 	close_btn.custom_minimum_size = Vector2(0, 96)
 	close_btn.add_theme_font_size_override("font_size", 30)
 	close_btn.pressed.connect(func() -> void:
@@ -4002,7 +4002,7 @@ func _cast_adventure(spell: String) -> void:
 		if not _retreat_hero(_hero, true, _hero.army.duplicate()):
 			return
 		_hero.mana = maxi(0, int(_hero.mana) - cost)
-		_set_combat("STADTTOR: Rueckkehr in die Stadt (-%d Mana)" % cost)
+		_set_combat("STADTTOR: Rückkehr in die Stadt (-%d Mana)" % cost)
 		_set_status("Stadttor - der Tag ist zu Ende")
 		Sound.play("spell_hit")
 		_fill_hero_panel()
@@ -4174,7 +4174,7 @@ func _fill_artifacts() -> void:
 	if _hero == null:
 		return
 	var head := Label.new()
-	head.text = "Ausruestung (%d von %d)" % [
+	head.text = "Ausrüstung (%d von %d)" % [
 		_hero.artifacts.size(), Artifacts.MAX_SLOTS]
 	head.add_theme_font_size_override("font_size", 26)
 	head.add_theme_color_override("font_color", Color(0.70, 0.85, 1.0))
@@ -4292,7 +4292,7 @@ func _fill_artifact_panel() -> void:
 	_art_rows.add_child(title)
 
 	var hint := Label.new()
-	hint.text = "Alle %d Plaetze sind belegt. Was soll dafuer weg?" % Artifacts.MAX_SLOTS
+	hint.text = "Alle %d Plätze sind belegt. Was soll dafür weg?" % Artifacts.MAX_SLOTS
 	hint.add_theme_font_size_override("font_size", 24)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_art_rows.add_child(hint)
@@ -4317,13 +4317,13 @@ func _swap_artifact(drop_id: String) -> void:
 	# Liste geaendert haben. Ohne diese Zeilen konnte der Held ein viertes
 	# Artefakt oder eine zweite Kopie bekommen (Review, per Probe).
 	if not h.unequip(drop_id):
-		_set_status("%s traegt er nicht mehr" % Artifacts.name_of(drop_id))
+		_set_status("%s trägt er nicht mehr" % Artifacts.name_of(drop_id))
 		_decline_artifact()
 		return
 	if not h.equip(gained):
 		# Zurueck auf Anfang - der Zustand bleibt, wie er war.
 		h.equip(drop_id)
-		_set_status("Tausch nicht moeglich")
+		_set_status("Tausch nicht möglich")
 		_decline_artifact()
 		return
 	# Jetzt erst die Truhe von der Karte nehmen.
@@ -4665,7 +4665,7 @@ func _show_skill_choice(offer: Array) -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(title)
 	var sub := Label.new()
-	sub.text = "%s +1 - jetzt eine Faehigkeit waehlen:" % Skills.PRIMARY_NAMES.get(
+	sub.text = "%s +1 - jetzt eine Fähigkeit wählen:" % Skills.PRIMARY_NAMES.get(
 		_last_level_stat, _last_level_stat)
 	sub.add_theme_font_size_override("font_size", 28)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -4774,7 +4774,7 @@ func _apply_necromancy(killed_hp: int) -> String:
 	if not _hero.can_add_unit(NECRO_UNIT):
 		# Armee voll und kein Skelett-Stack da: der Skill greift nicht
 		# still ins Leere, der Spieler soll den Grund sehen.
-		var full: String = "Totenerweckung: kein Platz fuer %d Skelette" % raised
+		var full: String = "Totenerweckung: kein Platz für %d Skelette" % raised
 		_set_combat(full)
 		return full
 	_hero.add_units(NECRO_UNIT, raised)
@@ -4870,7 +4870,7 @@ func _visit_bonus_object(obj: Dictionary, who: Hero = null) -> String:
 	if kind == OBJECT_WINDMILL:
 		var week: int = GameCalendar.week_total(_turn_number)
 		if int(obj.get("used_week", -1)) == week:
-			return "Windmuehle: diese Woche schon geleert."
+			return "Windmühle: diese Woche schon geleert."
 		obj["used_week"] = week
 		# Deterministisch aus Seed, Feld und Woche: derselbe Spielstand gibt
 		# denselben Ertrag, aber jede Woche etwas anderes.
@@ -4881,7 +4881,7 @@ func _visit_bonus_object(obj: Dictionary, who: Hero = null) -> String:
 		var amt: int = wrng.randi_range(WINDMILL_MIN, WINDMILL_MAX)
 		_purse.add(res, amt)
 		_update_labels()
-		return "Windmuehle: +%d %s" % [amt, Wallet.display_name(res)]
+		return "Windmühle: +%d %s" % [amt, Wallet.display_name(res)]
 
 	return ""
 
@@ -4925,7 +4925,7 @@ func _visit_adventure_object(obj: Dictionary, h: Hero) -> String:
 			_remove_object(obj)
 			Sound.play("coin")
 			_update_labels()
-			return "%s traegst du schon - %d Gold" % [Artifacts.name_of(art), TREASURE_GOLD_MIN]
+			return "%s trägst du schon - %d Gold" % [Artifacts.name_of(art), TREASURE_GOLD_MIN]
 		if h.equip(art):
 			_remove_object(obj)
 			_after_artifact_change(h)
@@ -4934,15 +4934,15 @@ func _visit_adventure_object(obj: Dictionary, h: Hero) -> String:
 		# Voll: Tausch-Panel, das Artefakt bleibt liegen (Wache ist weg).
 		obj["guard"] = 0
 		_show_artifact_swap(art, h, p)
-		return "Artefakt: %s - Ausruestung ist voll" % Artifacts.name_of(art)
+		return "Artefakt: %s - Ausrüstung ist voll" % Artifacts.name_of(art)
 
 	if kind == OBJECT_WATERMILL:
 		if int(obj.get("used_week", -1)) == week:
-			return "Wassermuehle: diese Woche schon geleert."
+			return "Wassermühle: diese Woche schon geleert."
 		obj["used_week"] = week
 		_purse.add("gold", MapObj.WATERMILL_GOLD)
 		_update_labels()
-		return "Wassermuehle: +%d Gold" % MapObj.WATERMILL_GOLD
+		return "Wassermühle: +%d Gold" % MapObj.WATERMILL_GOLD
 
 	if kind == OBJECT_STABLES:
 		if h.stable_week == week:
@@ -4974,29 +4974,29 @@ func _visit_adventure_object(obj: Dictionary, h: Hero) -> String:
 	if kind == OBJECT_ARENA:
 		if bool(obj.get("used", false)):
 			return "Arena: schon trainiert."
-		_show_object_choice("Arena", "Trainiere im Kampf - waehle einen Wert:", [
+		_show_object_choice("Arena", "Trainiere im Kampf - wähle einen Wert:", [
 			["Angriff +%d" % MapObj.ARENA_BONUS, func() -> void: _arena_pick(obj, h, "attack")],
 			["Verteidigung +%d" % MapObj.ARENA_BONUS, func() -> void: _arena_pick(obj, h, "defense")],
 		])
-		return "Arena: waehle Angriff oder Verteidigung"
+		return "Arena: wähle Angriff oder Verteidigung"
 
 	if kind == OBJECT_FOUNTAIN:
 		if h.luck_bonus > 0:
-			return "Gluecksbrunnen: das Glueck ist schon mit dir."
+			return "Glücksbrunnen: das Glück ist schon mit dir."
 		h.luck_bonus = MapObj.FOUNTAIN_LUCK
-		return "Gluecksbrunnen: Glueck +%d bis zum naechsten Kampf" % MapObj.FOUNTAIN_LUCK
+		return "Glücksbrunnen: Glück +%d bis zum nächsten Kampf" % MapObj.FOUNTAIN_LUCK
 
 	if kind == OBJECT_TEMPLE:
 		if h.morale_bonus > 0:
 			return "Tempel: die Truppen sind schon gesegnet."
 		h.morale_bonus = MapObj.TEMPLE_MORALE
-		return "Tempel: Moral +%d bis zum naechsten Kampf" % MapObj.TEMPLE_MORALE
+		return "Tempel: Moral +%d bis zum nächsten Kampf" % MapObj.TEMPLE_MORALE
 
 	if kind == OBJECT_TREE:
 		if bool(obj.get("used", false)):
 			return "Baum des Wissens: schon besucht."
 		if h.level >= LEVEL_THRESHOLDS.size():
-			return "Baum des Wissens: hoechste Stufe erreicht."
+			return "Baum des Wissens: höchste Stufe erreicht."
 		obj["used"] = true
 		var need: int = int(LEVEL_THRESHOLDS[h.level]) - int(h.xp)
 		h.xp += maxi(0, need)
@@ -5007,15 +5007,15 @@ func _visit_adventure_object(obj: Dictionary, h: Hero) -> String:
 
 	if kind == OBJECT_WITCH_HUT:
 		if bool(obj.get("used", false)):
-			return "Hexenhuette: schon besucht."
+			return "Hexenhütte: schon besucht."
 		var sid: String = MapObj.witch_skill(Skills, h.skills, oh)
 		if sid == "":
-			return "Hexenhuette: du weisst schon alles, was sie lehrt."
+			return "Hexenhütte: du weißt schon alles, was sie lehrt."
 		obj["used"] = true
 		var tier: int = h.raise_skill(sid, Skills.MAX_TIER)
 		_recalc_max_mp_of(h)
 		_update_labels()
-		return "Hexenhuette: %s gelernt (Stufe %d)" % [Skills.display_name(sid), tier]
+		return "Hexenhütte: %s gelernt (Stufe %d)" % [Skills.display_name(sid), tier]
 
 	if kind == OBJECT_MAGIC_SHRINE:
 		if bool(obj.get("used", false)):
@@ -5029,7 +5029,7 @@ func _visit_adventure_object(obj: Dictionary, h: Hero) -> String:
 
 	if kind == OBJECT_PRISON:
 		if _heroes.size() >= MAX_HEROES:
-			return "Gefaengnis: kein Platz - hoechstens %d Helden." % MAX_HEROES
+			return "Gefängnis: kein Platz - höchstens %d Helden." % MAX_HEROES
 		var spot: Vector2i = _free_spot_near(p)
 		var freed := Hero.new(spot, BASE_MAX_MP)
 		freed.add_units(UnitType.starter_id_for_faction(_player_faction), MapObj.PRISON_UNITS)
@@ -5044,7 +5044,7 @@ func _visit_adventure_object(obj: Dictionary, h: Hero) -> String:
 		_recompute_costs()
 		_update_labels()
 		Sound.play("recruit")
-		return "Gefaengnis: Held befreit (%d von %d)" % [_heroes.size(), MAX_HEROES]
+		return "Gefängnis: Held befreit (%d von %d)" % [_heroes.size(), MAX_HEROES]
 
 	if kind == OBJECT_TRADING_POST:
 		_show_trading_post()
@@ -5065,37 +5065,37 @@ func _visit_adventure_object(obj: Dictionary, h: Hero) -> String:
 	if kind == OBJECT_KEYMASTER:
 		var kcol: String = String(obj.get("resource", ""))
 		if _keys.has(kcol):
-			return "Schluesselmeister: den %sen Schluessel hast du schon." % kcol
+			return "Schlüsselmeister: den %sen Schlüssel hast du schon." % kcol
 		_keys.append(kcol)
 		Sound.play("recruit")
 		_recompute_costs()
 		_request_redraw()
-		return "Schluesselmeister: %ser Schluessel - das %se Grenztor ist offen" % [kcol.capitalize(), kcol]
+		return "Schlüsselmeister: %ser Schlüssel - das %se Grenztor ist offen" % [kcol.capitalize(), kcol]
 
 	if kind == OBJECT_BORDER_GATE:
 		var gcol: String = String(obj.get("resource", ""))
 		if _keys.has(gcol):
-			return "Grenztor: der %se Schluessel oeffnet es." % gcol
-		return "Grenztor: verschlossen - den Schluessel hat der %se Schluesselmeister." % gcol
+			return "Grenztor: der %se Schlüssel öffnet es." % gcol
+		return "Grenztor: verschlossen - den Schlüssel hat der %se Schlüsselmeister." % gcol
 
 	if kind == OBJECT_PORTAL:
 		var partner: Vector2i = _portal_partner(obj)
 		if partner.x < 0:
-			return "Portal: das Gegenstueck schweigt."
+			return "Portal: das Gegenstück schweigt."
 		# Erst NACH dem Schritt aufs Portal versetzen (_apply_teleport).
 		_pending_teleport = partner
 		return "Portal: Reise nach (%d,%d)" % [partner.x, partner.y]
 
 	if kind == OBJECT_SEER_HUT:
 		if bool(obj.get("used", false)):
-			return "Seherhuette: der Seher hat dir schon gedankt."
+			return "Seherhütte: der Seher hat dir schon gedankt."
 		var q: Dictionary = MapObj.seer_quest(int(obj.get("quest", 0)))
 		var want: Dictionary = q["want"] as Dictionary
 		if not _purse.can_afford(want):
 			var wl: Array = []
 			for wk in want.keys():
 				wl.append("%d %s" % [int(want[wk]), Wallet.display_name(String(wk))])
-			return "Seherhuette: \"Bring mir %s.\"" % " und ".join(wl)
+			return "Seherhütte: \"Bring mir %s.\"" % " und ".join(wl)
 		_purse.pay(want)
 		obj["used"] = true
 		var rew: Array = []
@@ -5112,11 +5112,11 @@ func _visit_adventure_object(obj: Dictionary, h: Hero) -> String:
 				rew.append("%d Gold" % TREASURE_GOLD_MAX)
 		Sound.play("recruit")
 		_update_labels()
-		return "Seherhuette: Auftrag erfuellt - %s" % ", ".join(rew)
+		return "Seherhütte: Auftrag erfüllt - %s" % ", ".join(rew)
 
 	if MapObj.is_bank(kind):
 		if bool(obj.get("used", false)):
-			return "%s: schon gepluendert." % label
+			return "%s: schon geplündert." % label
 		var spec: Dictionary = MapObj.BANKS[kind] as Dictionary
 		obj["used"] = true
 		obj["guard"] = 0
@@ -5138,7 +5138,7 @@ func _visit_adventure_object(obj: Dictionary, h: Hero) -> String:
 				parts.append("%d Gold statt Artefakt" % TREASURE_GOLD_MAX)
 		Sound.play("coin")
 		_update_labels()
-		return "%s gepluendert: %s" % [label, ", ".join(parts)]
+		return "%s geplündert: %s" % [label, ", ".join(parts)]
 
 	return "%s" % label
 
@@ -5203,7 +5203,7 @@ func _dwelling_recruit(obj: Dictionary, h: Hero, want: int) -> int:
 		if String(rid) != "gold" and int(cost[rid]) > 0:
 			n = mini(n, _purse.get_amount(String(rid)) / int(cost[rid]))
 	if not h.can_add_unit(uid):
-		_set_status("Kein freier Platz in der Armee fuer %s" % UnitType.name_of(uid))
+		_set_status("Kein freier Platz in der Armee für %s" % UnitType.name_of(uid))
 		return 0
 	if n <= 0:
 		_set_status("Zu teuer oder niemand mehr da")
@@ -5312,16 +5312,16 @@ func _trading_post_trade(res: String, buy: bool) -> bool:
 		if _purse.pay({"gold": price}):
 			_purse.add(res, 1)
 			ok = true
-			_set_status("Gekauft: 1 %s fuer %d G" % [Wallet.display_name(res), price])
+			_set_status("Gekauft: 1 %s für %d G" % [Wallet.display_name(res), price])
 		else:
-			_set_status("Zu wenig Gold (%d G noetig)" % price)
+			_set_status("Zu wenig Gold (%d G nötig)" % price)
 	else:
 		var gain: int = MapObj.trade_sell_price(int(MARKET_SELL.get(res, 0)))
 		if _purse.get_amount(res) >= 1:
 			_purse.add(res, -1)
 			_purse.add("gold", gain)
 			ok = true
-			_set_status("Verkauft: 1 %s fuer %d G" % [Wallet.display_name(res), gain])
+			_set_status("Verkauft: 1 %s für %d G" % [Wallet.display_name(res), gain])
 		else:
 			_set_status("Kein %s zum Verkaufen" % Wallet.display_name(res))
 	_update_labels()
@@ -5490,7 +5490,7 @@ func _build_victory_panel() -> void:
 	_victory_title = title
 
 	var sub := Label.new()
-	sub.text = "Alle Staedte erobert"
+	sub.text = "Alle Städte erobert"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 40)
 	vb.add_child(sub)
@@ -5510,7 +5510,7 @@ func _build_victory_panel() -> void:
 	vb.add_child(new_btn)
 
 	var back_btn := Button.new()
-	back_btn.text = "Zurueck zum Menue"
+	back_btn.text = "Zurück zum Menü"
 	back_btn.custom_minimum_size = Vector2(0, 140)
 	back_btn.add_theme_font_size_override("font_size", 40)
 	back_btn.pressed.connect(_on_back)
@@ -5607,10 +5607,10 @@ func _on_market_trade(res: String, buy: bool) -> void:
 	if buy:
 		var price: int = int(MARKET_BUY.get(res, 0))
 		if price <= 0 or not _purse.pay({"gold": price}):
-			_set_status("Zu wenig Gold (%d G noetig)" % price)
+			_set_status("Zu wenig Gold (%d G nötig)" % price)
 			return
 		_purse.add(res, 1)
-		_set_status("Gekauft: +1 %s fuer %d G" % [Wallet.display_name(res), price])
+		_set_status("Gekauft: +1 %s für %d G" % [Wallet.display_name(res), price])
 	else:
 		var gain: int = int(MARKET_SELL.get(res, 0))
 		if gain <= 0 or _purse.get_amount(res) < 1:
@@ -5618,7 +5618,7 @@ func _on_market_trade(res: String, buy: bool) -> void:
 			return
 		_purse.add(res, -1)
 		_purse.add("gold", gain)
-		_set_status("Verkauft: 1 %s fuer %d G" % [Wallet.display_name(res), gain])
+		_set_status("Verkauft: 1 %s für %d G" % [Wallet.display_name(res), gain])
 	_update_labels()
 	_show_city(_selected_city)
 
@@ -6544,7 +6544,7 @@ func _on_city_defense_result(result: Dictionary, city_idx: int, ai_idx: int,
 	# Stadt verlieren lassen.
 	var oc_def: String = String(result.get("outcome", "defeat"))
 	if oc_def == "flee" or oc_def == "surrender":
-		_set_combat("Aus der eigenen Stadt gibt es keinen Rueckzug")
+		_set_combat("Aus der eigenen Stadt gibt es keinen Rückzug")
 		_advance_ai_phase(next_idx)
 		return
 	var hero_joined: bool = def_hero_idx >= 0 and def_hero_idx < _heroes.size()

@@ -295,7 +295,7 @@ static func next_tier_text(skill_id: String, have: Dictionary) -> String:
 			return "+%d Mana pro Tag" % val
 		"pathfinding":
 			if val >= 100:
-				return "raues Gelaende kostet nichts mehr"
+				return "raues Gelände kostet nichts mehr"
 			return "-%d %% Aufschlag in Wald und Sumpf" % val
 		"tactics":
 			return "%d Spalte(n) Aufstellung vor dem Kampf" % val

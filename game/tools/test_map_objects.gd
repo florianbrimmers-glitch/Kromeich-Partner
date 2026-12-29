@@ -424,7 +424,7 @@ func _test_wave2() -> void:
 	# Arena: Wahl, +2 auf den gewaehlten Wert, einmalig.
 	var ar: Dictionary = _obj(MO.ARENA, Vector2i(3, 3))
 	m = String(_wm.call("_visit_bonus_object", ar))
-	_check(m.contains("waehle"), "Arena fragt nach (%s)" % m)
+	_check(m.contains("wähle"), "Arena fragt nach (%s)" % m)
 	var def0: int = int(hero.def)
 	_wm.call("_arena_pick", ar, hero, "defense")
 	_check(int(hero.def) == def0 + MO.ARENA_BONUS, "Arena: Verteidigung +%d" % MO.ARENA_BONUS)
@@ -645,7 +645,7 @@ func _test_wave4() -> void:
 		for rid2 in (q["want"] as Dictionary).keys():
 			purse.add(String(rid2), int(q["want"][rid2]))
 		var m2: String = String(_wm.call("_visit_bonus_object", seer))
-		_check(bool(seer.get("used", false)) and m2.contains("erfuellt"), "mit Ware erfuellt (%s)" % m2)
+		_check(bool(seer.get("used", false)) and m2.contains("erfüllt"), "mit Ware erfuellt (%s)" % m2)
 		var m3: String = String(_wm.call("_visit_bonus_object", seer))
 		_check(m3.contains("schon"), "danach fertig (%s)" % m3)
 

@@ -8,7 +8,7 @@
       "name": "Angriff",
       "per_level_bonus": 0.05,
       "stat_effect": "hero_att",
-      "description": "+1 Hero-Angriff je Stufe. Erhoeht Schaden aller eigenen Stacks."
+      "description": "+1 Hero-Angriff je Stufe. Erhöht Schaden aller eigenen Stacks."
     },
     {
       "id": "defense",
@@ -22,7 +22,7 @@
       "name": "Zauberkraft",
       "per_level_bonus": 1,
       "stat_effect": "hero_spell_power",
-      "description": "+1 Spell-Power. Erhoeht Schaden von Damage-Spells und Dauer von Buffs."
+      "description": "+1 Spell-Power. Erhöht Schaden von Damage-Spells und Dauer von Buffs."
     },
     {
       "id": "knowledge",
@@ -36,7 +36,7 @@
   "secondary_skills": [
     {
       "id": "leadership",
-      "name": "Fuehrung",
+      "name": "Führung",
       "tiers": [
         { "level": 1, "effect": "morale_+1" },
         { "level": 2, "effect": "morale_+2" },
@@ -88,7 +88,7 @@
     },
     {
       "id": "scouting",
-      "name": "Aufklaeren",
+      "name": "Aufklären",
       "tiers": [
         { "level": 1, "effect": "reveal_radius_+1" },
         { "level": 2, "effect": "reveal_radius_+2" },
@@ -118,7 +118,7 @@
     },
     {
       "id": "armorer",
-      "name": "Ruestungskunde",
+      "name": "Rüstungskunde",
       "tiers": [
         { "level": 1, "effect": "dmg_taken_-5pct" },
         { "level": 2, "effect": "dmg_taken_-10pct" },

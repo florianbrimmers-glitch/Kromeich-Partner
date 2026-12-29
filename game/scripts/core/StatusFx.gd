@@ -248,13 +248,22 @@ static func marker_text(stack: Dictionary) -> String:
 
 # Ausgeschriebene Liste fuer das Kampf-Log.
 static func names_text(names: Array) -> String:
-	return ", ".join(names)
+	return ", ".join(names.map(func(n: Variant) -> String: return label(String(n))))
+
+
+# Anzeigename eines Status (It. 86). Die Konstanten oben sind Kennungen
+# und bleiben ASCII; auf dem Schirm stehen echte Umlaute.
+const LABELS := {STUNNED: "betäubt", WEAKENED: "geschwächt"}
+
+
+static func label(status: String) -> String:
+	return String(LABELS.get(status, status))
 
 
 # Name des Status, der dem Stack gerade den Zug nimmt (fuer Meldungen).
 static func marker_name(stack: Dictionary) -> String:
 	if has(stack, STUNNED):
-		return STUNNED
+		return label(STUNNED)
 	if has(stack, BLINDED):
 		return BLINDED
 	if has(stack, ROOTED):
