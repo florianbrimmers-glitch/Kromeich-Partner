@@ -152,8 +152,11 @@ func _build_hud() -> void:
 	_cal.anchor_left = 1.0
 	_cal.anchor_right = 1.0
 	_cal.offset_left = -460
-	_cal.offset_top = 96
+	_cal.offset_top = 104
 	_cal.offset_right = -260
+	# Der Text ist breiter als die 200 px. Ein Label waechst dann nach RECHTS
+	# - unter "Schliessen". Es soll nach links wachsen, dort ist Platz.
+	_cal.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_cal.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_cal)
 
@@ -401,6 +404,7 @@ func _draw() -> void:
 		for p in _plots:
 			var w3: Vector3 = _city3d.plot_pos(float(p["lx"]), float(p["ly"]))
 			var sp: Vector2 = stage.position + _city3d.project_point(w3)
+			_label_plate(p, sp + Vector2(0.0, 22.0))
 			_plot_label(p, sp + Vector2(0.0, 22.0))
 		return
 	# Stadt-Hintergrund in drei Stufen:
@@ -604,6 +608,37 @@ func _plot_label(p: Dictionary, at: Vector2) -> void:
 		_centered_text(line2, at + Vector2(0, 30.0), LABEL_LINE2_SIZE, p["sub_col"], max_w)
 
 
+# Dunkle Platte hinter der Beschriftung, nur in 3D: dort liegt die Schrift
+# auf hellem Mauerwerk, Sand und Gras, und keine Schriftfarbe haelt gegen
+# alle drei. Mit Platte ist der Untergrund bekannt - test_city_screen.gd
+# rechnet den Kontrast gegen den hellsten Fall nach.
+const PLATE_COLOR := Color(0.04, 0.05, 0.08, 0.78)
+const PLATE_PAD := Vector2(12.0, 5.0)
+
+
+func _label_plate(p: Dictionary, at: Vector2) -> void:
+	var r: Rect2 = _label_plate_rect(p, at)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = PLATE_COLOR
+	sb.set_corner_radius_all(8)
+	draw_style_box(sb, r)
+
+
+func _label_plate_rect(p: Dictionary, at: Vector2) -> Rect2:
+	var max_w: float = float(p["hw"]) * 1.9
+	var w: float = _font.get_string_size(String(p["name"]),
+		HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_LINE1_SIZE).x
+	var bottom: float = at.y + _font.get_descent(LABEL_LINE1_SIZE)
+	if String(p["sub"]) != "":
+		w = maxf(w, _font.get_string_size(String(p["sub"]),
+			HORIZONTAL_ALIGNMENT_LEFT, -1, LABEL_LINE2_SIZE).x)
+		bottom = at.y + 30.0 + _font.get_descent(LABEL_LINE2_SIZE)
+	w = minf(w, max_w)
+	var top: float = at.y - _font.get_ascent(LABEL_LINE1_SIZE)
+	return Rect2(at.x - w * 0.5, top, w, bottom - top).grow_individual(
+		PLATE_PAD.x, PLATE_PAD.y, PLATE_PAD.x, PLATE_PAD.y)
+
+
 # Zeichnet zentrierten Text mit Schlagschatten. max_w > 0 kuerzt zu lange
 # Zeilen mit "..." statt sie in den Nachbar-Plot laufen zu lassen.
 func _centered_text(txt: String, at: Vector2, fsize: int, col: Color,
@@ -730,14 +765,14 @@ func _plot_sub_color(def: Dictionary, is_built: bool, fid: int) -> Color:
 	var bid: String = String(def["id"])
 	if not is_built:
 		if not _missing_requires(def).is_empty():
-			return Color(0.9, 0.5, 0.5)
+			return Color(1.0, 0.66, 0.62)
 		var purse: Wallet = _wallet()
 		if purse != null and purse.can_afford(def.get("cost", {})):
 			return Color(0.6, 0.95, 0.6)
 		return Color(0.95, 0.85, 0.5)
 	if not UnitType.units_for_building(fid, bid).is_empty():
 		return Color(0.7, 0.9, 1.0)
-	return Color(0.7, 0.7, 0.75)
+	return Color(0.84, 0.86, 0.90)
 
 
 # --- Eingabe ---

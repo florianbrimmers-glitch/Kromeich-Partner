@@ -229,6 +229,8 @@ func _init() -> void:
 	#    Ein fuenfter oder ein groesserer Knopf schiebt sich lautlos unter
 	#    den davor - headless sieht man das nicht, gemessen schon.
 	ok = _test_hud_geometry(cs) and ok
+	ok = await _test_calendar_free(cs) and ok
+	ok = _test_label_contrast(cs) and ok
 
 	# Abschluss-Marken (It. 31): jede _test*-Funktion setzt am Ende eine
 	# Marke. Ein Laufzeitfehler bricht in GDScript nur die betroffene
@@ -315,6 +317,56 @@ func _test_assets_complete(cs) -> bool:
 	return ok
 # Kein Knopf der rechten HUD-Spalte darf einen anderen ueberdecken, und
 # keiner darf in die Buehne ragen, in der die Bauplaetze liegen.
+# "Monat 1" lag unter "Schliessen": das Label wuchs nach rechts. Gemessen
+# mit dem laengsten Text, den das Spiel bilden kann (Jahr plus Ereignis).
+func _test_calendar_free(cs) -> bool:
+	var ok: bool = true
+	var old: String = cs._cal.text
+	var names: Array = []
+	for uid in UnitType.all_ids():
+		names.append(UnitType.name_of(String(uid)))
+	names.sort_custom(func(a, b): return String(a).length() > String(b).length())
+	cs._cal.text = "Tag 7  Woche 4  Monat 12  Jahr 10\nWoche des %s" % String(names[0])
+	await process_frame
+	var r: Rect2 = cs._cal.get_rect()
+	var hits: Array = []
+	for ch in cs.get_children():
+		if ch == cs._cal or not (ch is Button or ch == cs._gold or ch == cs._title):
+			continue
+		if r.intersects((ch as Control).get_rect()):
+			hits.append(String(ch.text).split("\n")[0])
+	ok = _check(hits.is_empty(), "Kalender liegt frei (%s, ueberdeckt: %s)"
+		% [str(r), str(hits)]) and ok
+	cs._cal.text = old
+	_done.append("_test_calendar_free")
+	return ok
+
+
+func _lum(c: Color) -> float:
+	var l: Color = c.srgb_to_linear()
+	return 0.2126 * l.r + 0.7152 * l.g + 0.0722 * l.b
+
+
+# Schlimmster Fall: die Platte liegt auf reinem Weiss. 4.5 ist die
+# WCAG-Grenze fuer normale Schrift.
+func _test_label_contrast(cs) -> bool:
+	var ok: bool = true
+	var ground: float = _lum(Color.WHITE.blend(cs.PLATE_COLOR))
+	var def := {"id": "schmiede", "cost": {"gold": 1}, "requires": "gibtsnicht"}
+	var cols := {
+		"braucht": cs._plot_sub_color(def, false, 1),
+		"fertig": cs._plot_sub_color({"id": "wachturm"}, true, 1),
+		"Vorrat": cs._plot_sub_color({"id": "kaserne"}, true, 1),
+		"bezahlbar": cs._plot_sub_color({"id": "markt", "cost": {"gold": 0}}, false, 1),
+		"zu teuer": cs._plot_sub_color({"id": "markt", "cost": {"gold": 99999999}}, false, 1),
+	}
+	for k in cols:
+		var ratio: float = (_lum(cols[k]) + 0.05) / (ground + 0.05)
+		ok = _check(ratio >= 4.5, "Kontrast '%s' auf hellstem Grund %.1f" % [k, ratio]) and ok
+	_done.append("_test_label_contrast")
+	return ok
+
+
 func _test_hud_geometry(cs) -> bool:
 	var ok: bool = true
 	var boxes: Array = []
