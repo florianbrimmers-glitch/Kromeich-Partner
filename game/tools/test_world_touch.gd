@@ -36,6 +36,8 @@ func _init() -> void:
 	_test_days_rule()
 	await _test_plan()
 	await _test_plan_far()
+	await _test_info()
+	await _test_resource_bar()
 	for m in get_method_list():
 		var mn: String = String(m["name"])
 		if mn.begins_with("_test") and not _done.has(mn):
@@ -660,3 +662,105 @@ func _test_plan_far() -> void:
 	wm.queue_free()
 	await process_frame
 	_done.append("_test_plan_far")
+
+
+func _info_words(wm, c: Vector2i) -> String:
+	var i: Dictionary = wm._info_at(c)
+	if i.is_empty():
+		return ""
+	var out: String = String(i["title"]) + "|"
+	for l in i["lines"]:
+		out += String(l[0]) + "|"
+	return out
+
+
+func _test_info() -> void:
+	print("== Auskunft: was steht da? ==")
+	var wm = await _make(7)
+	wm.plan_first = true
+	# Verdeckt darf nichts verraten werden.
+	var leaks: Array = []
+	for o in wm._objects:
+		var p: Vector2i = o["pos"]
+		if wm._fog_player[p.y * 18 + p.x] == 0 and not _info_words(wm, p).begins_with("Unerforscht"):
+			leaks.append(p)
+	_check(leaks.is_empty(), "im Nebel nur 'Unerforscht' (%s)" % str(leaks))
+	# Erkundet, aber ausser Sicht: MIT und OHNE Wache derselbe Satz.
+	wm._fog_player.fill(1)
+	var ob: Dictionary = {}
+	for o in wm._objects:
+		if int(o["kind"]) == wm.OBJECT_TREASURE:
+			ob = o
+	var keep: int = int(ob.get("guard", 0))
+	ob["guard"] = 0
+	var t0: String = _info_words(wm, ob["pos"])
+	ob["guard"] = 3
+	_check(t0 == _info_words(wm, ob["pos"]), "ausser Sicht verraet er die Wache nicht (%s)" % t0)
+	ob["guard"] = keep
+	wm._fog_player.fill(2)
+	var kinds: Dictionary = {}
+	var bad: Array = []
+	for o in wm._objects:
+		var i: Dictionary = wm._object_info(o["pos"], o)
+		kinds[int(o["kind"])] = true
+		if String(i["title"]) in ["", "?"] or String(i["lines"][0][0]).length() < 12:
+			bad.append([o["kind"], i])
+	_check(bad.is_empty() and kinds.size() >= 25, "alle %d Arten erklaeren sich (%s)" % [kinds.size(), str(bad)])
+	for k in range(0, 32):
+		if not kinds.has(k):
+			var i2: Dictionary = wm._object_info(Vector2i(0, 0), {"kind": k, "pos": Vector2i(0, 0), "gold": 1, "resource": "wood"})
+			_check(String(i2["lines"][0][0]).length() >= 12, "Art %d auch: %s" % [k, i2["title"]])
+	for c in wm._cities:
+		if not _info_words(wm, c["pos"]).contains("Stadt ("):
+			# Monster oder Gegner auf der Stadt gehen vor.
+			_check(wm._monster_at(c["pos"]) >= 0 or wm._ai_index_at(c["pos"]) >= 0, "Stadt erklaert sich")
+	# Der echte Tipp: Tafel da, Ziel frei, zweiter Tipp raeumt sie weg.
+	for in_3d in [true, false]:
+		if not in_3d:
+			wm._toggle_view3d()
+		for ay in [0.25, 0.75]:
+			for o in wm._objects:
+				if wm._city_at(o["pos"]) < 0 and wm._hero_index_at(o["pos"]) < 0:
+					wm._zoom_to(208.0, Vector2(o["pos"]) + Vector2(0.5, 0.5),
+						Vector2(wm._map_area.size.x * 0.5, wm._map_area.size.y * ay))
+					var px: Vector2 = wm._pixel_of_tile(o["pos"])
+					wm._handle_tap(px)
+					await process_frame
+					await process_frame
+					var r: Rect2 = wm._info_panel.get_global_rect()
+					var g: Vector2 = wm._map_area.global_position + px
+					if not wm._info_panel.visible or r.grow(20.0).has_point(g) \
+							or not wm._map_area.get_global_rect().grow(1.0).encloses(r):
+						bad.append([o["pos"], r, g])
+					break
+	_check(bad.is_empty(), "Tafel sichtbar, im Bild, Ziel bleibt frei (%s)" % str(bad))
+	wm.walk_step_sec = 0.0
+	var a: Vector2i = _free_target(wm)
+	wm._show_info(wm._cities[0]["pos"])
+	wm._handle_tap(wm._pixel_of_tile(a))
+	_check(not wm._info_panel.visible, "leeres Feld: keine Tafel")
+	wm.queue_free()
+	await process_frame
+	_done.append("_test_info")
+
+
+func _test_resource_bar() -> void:
+	print("== Rohstoffleiste ==")
+	var wm = await _make()
+	wm._purse.res = {"gold": 700}
+	wm._update_labels()
+	_check(wm._res_label.text.contains("0 Holz") and wm._res_label.text.contains("0 Erz"),
+		"die Null steht da: %s" % wm._res_label.text)
+	for r in Wallet.RESOURCE_IDS:
+		wm._purse.res[r] = 999
+	wm._purse.res["gold"] = 99999
+	wm._update_labels()
+	await process_frame
+	var fs: int = wm._res_label.get_theme_font_size("font_size")
+	var w: float = wm._res_label.get_theme_font("font").get_string_size(
+		wm._res_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	_check(w <= wm._res_label.size.x and fs >= 18, "alle sieben passen (%d von %d px, Schrift %d)" % [w, wm._res_label.size.x, fs])
+	_check(wm._map_area.position.y >= wm._res_label.position.y + wm._res_label.size.y, "Leiste liegt ueber der Karte")
+	wm.queue_free()
+	await process_frame
+	_done.append("_test_resource_bar")

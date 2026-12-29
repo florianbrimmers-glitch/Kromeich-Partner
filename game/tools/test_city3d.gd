@@ -269,6 +269,14 @@ func _test_build_panel() -> void:
 					or vb.get_combined_minimum_size().x > cs._build_panel.size.x - 64.0:
 				too_big.append("%d/%s %s" % [fac, def["id"],
 					str(vb.get_combined_minimum_size())])
+			if not UnitType.units_for_building(fac, String(def["id"])).is_empty():
+				cs._open_recruit_panel(String(def["id"]))
+				await process_frame
+				await process_frame
+				var rv: Vector2 = cs._recruit_title.get_parent().get_combined_minimum_size()
+				if rv.x > cs._recruit_panel.size.x - 64.0 or rv.y > cs._recruit_panel.size.y - 64.0:
+					too_big.append("Anwerben %d/%s %s" % [fac, def["id"], str(rv)])
+				cs._recruit_panel.visible = false
 			if not cs._build_btn.disabled:
 				too_big.append("%s kaufbar ohne Gold" % def["id"])
 	_check(too_big.is_empty(), "Inhalt passt ins Fenster (%s)" % str(too_big))

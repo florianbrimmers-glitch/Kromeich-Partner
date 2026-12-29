@@ -46,6 +46,7 @@ func _init() -> void:
 	await _test_ability_combat()
 	await _test_status_combat()
 	await _test_morale_combat()
+	await _test_ai_walks_around()
 
 	# Abschluss-Marken (It. 31): jede _test*-Funktion setzt am Ende eine
 	# Marke. Ein Laufzeitfehler bricht in GDScript nur die betroffene
@@ -930,3 +931,88 @@ func _stack_hp(s: Dictionary) -> int:
 		return 0
 	var per: int = UnitType.hp_of(String(s["type"]))
 	return (int(s["count"]) - 1) * per + int(s["top_hp"])
+
+
+# Ein Gegner, der jemanden erreichen KANN, darf nicht stehen bleiben (It. 92).
+# Auf dem Geraet wartete ein Zombie hinter einem Baumstamm bis Kampfende ab.
+func _test_ai_walks_around() -> void:
+	print("== Gegner laufen um Hindernisse herum ==")
+	var bs = TBS.new()
+	bs.fx_speed = 0.0
+	bs.size = Vector2(1080, 1920)
+	root.add_child(bs)
+	await process_frame
+	var log1 := [[4, 4, 1]]
+	# U-Form, offen zur falschen Seite: der Weg fuehrt erst ZURUECK.
+	var cup := [[4, 3, 0], [4, 4, 0], [4, 5, 0], [5, 3, 0], [5, 5, 0], [6, 3, 0], [6, 5, 0]]
+	# Sumpfriegel: der Zombie kommt 2 Felder weit, Sumpf kostet 2.
+	var bog := []
+	for y in range(8):
+		bog.append([4, y, 3])
+	for spec in [["Baumstamm (Bild vom Geraet)", log1], ["Sackgasse", cup], ["Sumpfriegel", bog]]:
+		for uid in ["nec_zombie", "elf_dwarf", "ork_goblin", "men_crusader"]:
+			bs.set_battle({
+				"player_stacks": [{"type": "men_spearman", "count": 6}, {"type": "men_archer", "count": 4}],
+				"enemy_stacks": [{"type": uid, "count": 1}],
+				"seed": 3, "allow_flee": true,
+			})
+			_set_obstacles(bs, spec[1])
+			bs._p_stacks[0]["pos"] = Vector2i(1, 2)
+			bs._p_stacks[1]["pos"] = Vector2i(1, 4)
+			bs._e_stacks[0]["pos"] = Vector2i(5, 4)
+			# Nur der Weg zaehlt, nicht der Kampf: Schritt fuer Schritt.
+			var at := Vector2i(5, 4)
+			var spd: int = bs._reach_of(UnitType.speed_of(uid))
+			var turns: int = 0
+			while turns < 20 and not bs._adj(at, Vector2i(1, 4)):
+				var to: Vector2i = bs._march_step(at, bs._p_stacks[1], spd, uid)
+				if to == at:
+					break
+				at = to
+				bs._e_stacks[0]["pos"] = at
+				turns += 1
+			_check(bs._adj(at, Vector2i(1, 4)),
+				"%s: %s kommt an (%d Zuege)" % [spec[0], UnitType.name_of(uid), turns])
+	# Derselbe Fall ueber die echte Zugkette.
+	bs.set_battle({
+		"player_stacks": [{"type": "men_spearman", "count": 6}, {"type": "men_archer", "count": 4}],
+		"enemy_stacks": [{"type": "nec_zombie", "count": 1}],
+		"seed": 3, "allow_flee": true,
+	})
+	_set_obstacles(bs, log1)
+	bs._p_stacks[0]["pos"] = Vector2i(1, 2)
+	bs._p_stacks[1]["pos"] = Vector2i(1, 4)
+	bs._e_stacks[0]["pos"] = Vector2i(5, 4)
+	bs._rebuild_order()
+	for i in range(bs._turn_order.size()):
+		if int(bs._turn_order[i]["side"]) == 1:
+			bs._active_slot = i
+	bs._ai_turn()
+	_check(Vector2i(bs._e_stacks[0]["pos"]) != Vector2i(5, 4), "der Zombie bleibt nicht mehr stehen")
+	# Eigene Leute im Weg: aufruecken, aber nie auf ein besetztes Feld.
+	bs.set_battle({
+		"player_stacks": [{"type": "men_archer", "count": 4}],
+		"enemy_stacks": [{"type": "nec_zombie", "count": 1}, {"type": "nec_skeleton", "count": 1}],
+		"seed": 3, "allow_flee": true,
+	})
+	var tube: Array = []
+	for x in range(8):
+		tube.append([x, 3, 0])
+		tube.append([x, 5, 0])
+	_set_obstacles(bs, tube)
+	bs._p_stacks[0]["pos"] = Vector2i(0, 4)
+	bs._e_stacks[1]["pos"] = Vector2i(4, 4)
+	bs._e_stacks[0]["pos"] = Vector2i(7, 4)
+	var up: Vector2i = bs._march_step(Vector2i(7, 4), bs._p_stacks[0], 5, "nec_zombie")
+	_check(up == Vector2i(5, 4), "im Engpass rueckt er hinter seinen Leuten auf (%s)" % str(up))
+	bs.queue_free()
+	await process_frame
+	_done.append("_test_ai_walks_around")
+
+
+func _set_obstacles(bs, list: Array) -> void:
+	bs._obstacles = []
+	bs._ob_map = {}
+	for o in list:
+		bs._obstacles.append({"pos": Vector2i(o[0], o[1]), "kind": o[2]})
+		bs._ob_map[Vector2i(o[0], o[1])] = o[2]

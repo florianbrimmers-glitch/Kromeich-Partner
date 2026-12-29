@@ -71,10 +71,14 @@ func _test_wallet_math() -> void:
 	var w2 := Wallet.from_dict(JSON.parse_string(JSON.stringify(w.to_dict())))
 	_check(w2.get_amount("gold") == 200 and w2.get_amount("wood") == 5, "Wallet JSON-Roundtrip")
 	_check(Wallet.display_name("gems") == "Edelsteine", "display_name deutsch")
-	_check(Wallet.short_name("wood") == "H", "short_name Kuerzel")
-	_check(Wallet.cost_text({"gold": 800, "wood": 5, "ore": 2}) == "800G 5H 2E",
-		"cost_text kompakt + stabile Reihenfolge")
+	_check(Wallet.cost_text({"gold": 800, "wood": 5, "ore": 2}) == "800 Gold, 5 Holz, 2 Erz",
+		"cost_text ausgeschrieben + stabile Reihenfolge")
 	_check(Wallet.cost_text({}) == "", "cost_text leer")
+	var mw := Wallet.new()
+	mw.add("gold", 700)
+	mw.add("wood", 3)
+	_check(mw.missing_text({"gold": 500, "wood": 5, "gems": 1}) == "2 Holz, 1 Edelstein",
+		"missing_text nennt nur, was fehlt (%s)" % mw.missing_text({"gold": 500, "wood": 5, "gems": 1}))
 	_done.append("_test_wallet_math")
 
 

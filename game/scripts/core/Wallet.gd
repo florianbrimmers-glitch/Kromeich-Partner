@@ -14,12 +14,6 @@ const DISPLAY_NAMES := {
 	"crystal": "Kristall", "gems": "Edelsteine",
 }
 
-# Kurz-Kuerzel fuer die Topbar (ein Buchstabe, deutsch).
-const SHORT_NAMES := {
-	"gold": "G", "wood": "H", "ore": "E",
-	"mercury": "Q", "sulfur": "S", "crystal": "K", "gems": "J",
-}
-
 var res: Dictionary = {}
 
 
@@ -27,18 +21,29 @@ static func display_name(id: String) -> String:
 	return String(DISPLAY_NAMES.get(id, id))
 
 
-static func short_name(id: String) -> String:
-	return String(SHORT_NAMES.get(id, id.substr(0, 1).to_upper()))
+static func amount_text(id: String, n: int) -> String:
+	if id == "gems" and n == 1:
+		return "1 Edelstein"
+	return "%d %s" % [n, display_name(id)]
 
 
-# Kompakte Kosten-Anzeige fuer UIs: {"gold":500,"wood":5} -> "500G 5H".
+# {"gold":500,"wood":5} -> "500 Gold, 5 Holz". Vorher "500G 5H" - auf dem
+# Geraet war nicht zu erkennen, dass H und E Rohstoffe sind (It. 93).
 # Reihenfolge folgt RESOURCE_IDS, damit die Anzeige stabil ist.
 static func cost_text(cost: Dictionary) -> String:
 	var parts: Array = []
 	for rid in RESOURCE_IDS:
 		if cost.has(rid) and int(cost[rid]) > 0:
-			parts.append("%d%s" % [int(cost[rid]), short_name(rid)])
-	return " ".join(parts)
+			parts.append(amount_text(rid, int(cost[rid])))
+	return ", ".join(parts)
+
+
+# Was fehlt noch? Gleiche Form wie cost_text, "" = alles da.
+func missing_text(cost: Dictionary) -> String:
+	var gap: Dictionary = {}
+	for k in cost.keys():
+		gap[k] = maxi(0, int(cost[k]) - get_amount(String(k)))
+	return cost_text(gap)
 
 
 func get_amount(id: String) -> int:

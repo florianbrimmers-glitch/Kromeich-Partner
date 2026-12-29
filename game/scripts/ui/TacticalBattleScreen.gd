@@ -2371,17 +2371,7 @@ func _ai_turn() -> void:
 			% [atk_s, def_s2, _melee_exchange(estack, atk_target)])
 	else:
 		# Niemand diese Runde erreichbar -> marschiere Richtung Primaerziel.
-		var best_step: Vector2i = epos
-		var best_to_target: int = abs(epos.x - tpos.x) + abs(epos.y - tpos.y)
-		for cell in dist_map.keys():
-			var cv: Vector2i = cell
-			var d: int = int(dist_map[cv])
-			if d <= 0 or d > spd:
-				continue
-			var mt: int = abs(cv.x - tpos.x) + abs(cv.y - tpos.y)
-			if mt < best_to_target:
-				best_to_target = mt
-				best_step = cv
+		var best_step: Vector2i = _march_step(epos, best_target, spd, uid)
 		if best_step != epos:
 			estack["tiles_moved"] = int(dist_map.get(best_step, 0))
 			Vfx.moved(_fx, epos, best_step, String(estack["type"]), 1)
@@ -2401,7 +2391,79 @@ func _ai_turn() -> void:
 	_advance()
 
 
-func _dijkstra_for(start: Vector2i, blocked: Array, flying: bool = false) -> Dictionary:
+# Wohin zieht ein KI-Stack, der diese Runde niemanden erreicht? (It. 92)
+#
+# Entlang des ECHTEN Weges. Vorher zaehlte nur die Luftlinie: ein Zombie
+# hinter einem Baumstamm fand kein naeheres Feld, blieb stehen und wartete
+# bis zum Ende des Kampfes ab - ein Zug zur Seite waere ein "Rueckschritt".
+#
+# Drei Versuche: zum Wunschziel, zu irgendeinem Gegner, und zuletzt durch
+# die eigenen Leute hindurch (wer hinten steht, rueckt auf statt zu warten).
+func _march_step(epos: Vector2i, goal: Dictionary, spd: int, uid: String) -> Vector2i:
+	if spd <= 0:
+		return epos
+	var foes: Array = []
+	var friends: Array = []
+	for s in _p_stacks:
+		if int(s["count"]) > 0:
+			foes.append(Vector2i(s["pos"]))
+	for s in _e_stacks:
+		if int(s["count"]) > 0 and Vector2i(s["pos"]) != epos:
+			friends.append(Vector2i(s["pos"]))
+	var flying: bool = Abil.ignores_obstacles(uid)
+	# Was heute wirklich betretbar ist - auch wenn der Weg spaeter durch
+	# eigene Leute fuehrt, darf der Schritt es nicht.
+	var today: Dictionary = _dijkstra_for(epos, foes + friends, flying)
+	for through_friends in [false, true]:
+		# Felder, die mehr kosten als eine ganze Reichweite, kann der Stack
+		# nie betreten - ein Weg hindurch waere wieder ewiges Warten.
+		var dist: Dictionary = _dijkstra_for(epos,
+			foes if through_friends else foes + friends, flying, spd)
+		var end: Vector2i = _nearest_side(Vector2i(goal["pos"]), dist)
+		if end.x < 0:
+			for f in foes:
+				var c: Vector2i = _nearest_side(f, dist)
+				if c.x >= 0 and (end.x < 0 or int(dist[c]) < int(dist[end])):
+					end = c
+		if end.x < 0:
+			continue
+		# Vom Ende zurueck bis zum ersten Feld, das heute reicht und frei ist.
+		var cur: Vector2i = end
+		while cur != epos and int(today.get(cur, 9999)) > spd:
+			var prev: Vector2i = cur
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				if dist.has(cur + d) and int(dist[cur + d]) < int(dist[prev]):
+					prev = cur + d
+			if prev == cur:
+				return epos
+			cur = prev
+		if cur != epos:
+			return cur
+	if _nearest_side(Vector2i(goal["pos"]), _dijkstra_for(epos, foes, flying, spd)).x >= 0:
+		return epos
+	# Gar kein Weg (Stadtmauer noch heil): so nah heran wie moeglich.
+	var best: Vector2i = epos
+	var tpos: Vector2i = Vector2i(goal["pos"])
+	for c in today.keys():
+		var cv: Vector2i = c
+		if int(today[cv]) <= spd and absi(cv.x - tpos.x) + absi(cv.y - tpos.y) \
+				< absi(best.x - tpos.x) + absi(best.y - tpos.y):
+			best = cv
+	return best
+
+
+# Das am billigsten erreichbare Nachbarfeld von `target`, (-1,-1) = keins.
+func _nearest_side(target: Vector2i, dist: Dictionary) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var c: Vector2i = target + d
+		if dist.has(c) and (best.x < 0 or int(dist[c]) < int(dist[best])):
+			best = c
+	return best
+
+
+func _dijkstra_for(start: Vector2i, blocked: Array, flying: bool = false,
+		max_step: int = 99) -> Dictionary:
 	# Kuerzeste-Pfad-Distanzen vom Startfeld, respektiert Feldkosten der
 	# Obstacles (Busch/Sumpf = 2) und blockierende Obstacles (Stein/Baum).
 	# Fuer 10x8 Felder genuegt ein simpler O(N^2)-Loop statt echter
@@ -2442,6 +2504,8 @@ func _dijkstra_for(start: Vector2i, blocked: Array, flying: bool = false) -> Dic
 					continue
 				if kind == 2 or kind == 3:
 					step_cost = 2
+			if step_cost > max_step:
+				continue
 			var nd: int = cur_d + step_cost
 			if not dist.has(n) or nd < int(dist[n]):
 				dist[n] = nd

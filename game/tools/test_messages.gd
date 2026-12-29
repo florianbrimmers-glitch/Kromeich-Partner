@@ -245,7 +245,7 @@ func _test_widths() -> void:
 			"Held muss in der Stadt stehen",
 			"Stadttor - der Tag ist zu Ende",
 			"Tageseinnahme: %s" % wm.call("_gain_text", 98765, 4321),
-			"Zu teuer: braucht %s" % Wallet.cost_text({"gold": 2500}),
+			"Es fehlt: %s" % Wallet.cost_text({"gold": 2500, "wood": 10, "ore": 10, "crystal": 1}),
 		]
 		var st_over: Array = []
 		for m3 in status_samples:

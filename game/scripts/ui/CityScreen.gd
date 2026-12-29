@@ -150,23 +150,22 @@ func _build_hud() -> void:
 	add_child(_title)
 
 	_gold = Label.new()
-	_gold.add_theme_font_size_override("font_size", 32)
+	_gold.add_theme_font_size_override("font_size", 28)
 	_gold.add_theme_color_override("font_color", Color(1.0, 0.85, 0.25))
-	_gold.position = Vector2(40, 92)
+	# ALLE Rohstoffe, nicht nur Gold (It. 93): gebaut wird hier, also muss
+	# man hier sehen, was fehlt. Zwei Zeilen neben dem Ansichts-Knopf.
+	_gold.position = Vector2(190, 146)
+	_gold.size = Vector2(620, 84)
+	_gold.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_gold.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_gold.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_gold)
 
 	_cal = Label.new()
-	_cal.add_theme_font_size_override("font_size", 30)
-	_cal.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_cal.anchor_left = 1.0
-	_cal.anchor_right = 1.0
-	_cal.offset_left = -460
-	_cal.offset_top = 104
-	_cal.offset_right = -260
-	# Der Text ist breiter als die 200 px. Ein Label waechst dann nach RECHTS
-	# - unter "Schliessen". Es soll nach links wachsen, dort ist Platz.
-	_cal.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_cal.add_theme_font_size_override("font_size", 26)
+	# Eigene Zeile unter dem Stadtnamen, einzeilig: zweizeilig lag er je nach
+	# Wochenereignis ueber dem Namen oder den Rohstoffen.
+	_cal.position = Vector2(40, 100)
 	_cal.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_cal)
 
@@ -287,7 +286,13 @@ func _update_hud() -> void:
 	var fname: String = String(fnames[fid]) if fid >= 0 and fid < fnames.size() else "?"
 	_title.text = "Stadt " + fname
 	var purse: Wallet = _wallet()
-	_gold.text = "Gold: " + str(purse.get_amount("gold")) if purse != null else "Gold: 0"
+	var stock: Array = []
+	for rid in Wallet.RESOURCE_IDS:
+		var amt: int = purse.get_amount(rid) if purse != null else 0
+		if amt > 0 or rid in ["gold", "wood", "ore"]:
+			# Geschuetztes Leerzeichen: Zahl und Name bleiben in einer Zeile.
+			stock.append(Wallet.amount_text(rid, amt).replace(" ", "\u00a0"))
+	_gold.text = "   ".join(stock)
 	# Anwerben (M13b): Text und Zustand kommen aus dem Kontext - der Screen
 	# rechnet nichts selbst.
 	if _hire_btn != null:
@@ -304,7 +309,7 @@ func _update_hud() -> void:
 	# sonst stuende dort in drei von vier Wochen "Ruhige Woche".
 	var cal_text: String = String(_ctx.get("calendar", ""))
 	if not bool(_ctx.get("week_quiet", true)):
-		cal_text += "\n" + String(_ctx.get("week_event", ""))
+		cal_text += "   " + String(_ctx.get("week_event", ""))
 	_cal.text = cal_text
 
 
@@ -749,7 +754,16 @@ func _plot_subline(def: Dictionary, is_built: bool, fid: int) -> String:
 		var missing: Array = _missing_requires(def)
 		if not missing.is_empty():
 			return "braucht " + " + ".join(missing)
-		return Wallet.cost_text(cost) + " bauen"
+		# Der Preis steht im Baufenster. Hier zaehlt, WARUM es nicht geht.
+		var purse: Wallet = _wallet()
+		if purse == null or purse.can_afford(cost):
+			return "jetzt baubar"
+		var lack: Array = []
+		for rid in Wallet.RESOURCE_IDS:
+			if purse.get_amount(rid) < int(cost.get(rid, 0)):
+				lack.append(Wallet.display_name(rid))
+		return "es fehlt " + (", ".join(lack) if lack.size() <= 2
+			else "%s, %s …" % [lack[0], lack[1]])
 	# Gebaut: Militaergebaeude zeigen Rekrut-Vorrat je Einheit, Rest "fertig".
 	var units: Array = UnitType.units_for_building(fid, bid)
 	if not units.is_empty():
@@ -1076,6 +1090,8 @@ func _refresh_build_panel() -> void:
 		_build_line("Zuerst bauen: " + " und ".join(req), 28, BUILD_BAD)
 	if not short.is_empty():
 		_build_line("Es fehlt: " + ", ".join(short), 28, BUILD_BAD)
+		_build_line("Rohstoffe bekommst du aus Minen und Vorräten auf der Karte oder durch Tausch am Markt.",
+			24)
 	_build_btn.disabled = not req.is_empty() or not short.is_empty() \
 		or not bool(_ctx.get("own_city", true))
 
@@ -1126,9 +1142,9 @@ func _build_build_panel() -> void:
 	panel.anchor_right = 0.5
 	panel.anchor_bottom = 0.5
 	panel.offset_left = -440
-	panel.offset_top = -440
+	panel.offset_top = -500
 	panel.offset_right = 440
-	panel.offset_bottom = 440
+	panel.offset_bottom = 500
 	add_child(panel)
 	_build_panel = panel
 
@@ -1311,16 +1327,17 @@ func _open_recruit_panel(bid: String) -> void:
 			row.add_child(icon)
 
 		var lbl := Label.new()
-		lbl.custom_minimum_size = Vector2(420, 0)
+		lbl.custom_minimum_size = Vector2(340, 0)
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lbl.add_theme_font_size_override("font_size", 24)
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(lbl)
 		_recruit_labels[u] = lbl
 
 		var btn := Button.new()
-		btn.text = "+1  (%s)" % Wallet.cost_text(UnitType.cost_dict_of(u))
+		btn.text = "+1 anwerben\n%s" % Wallet.cost_text(UnitType.cost_dict_of(u))
 		btn.custom_minimum_size = Vector2(300, 90)
-		btn.add_theme_font_size_override("font_size", 26)
+		btn.add_theme_font_size_override("font_size", 24)
 		btn.pressed.connect(func() -> void: recruit_requested.emit(u))
 		row.add_child(btn)
 		_recruit_buttons[u] = btn
@@ -1517,8 +1534,8 @@ func _refresh_recruit_labels() -> void:
 		var have: int = int(pools.get(u, 0))
 		# Zweite Zeile mit den Kampfwerten: vorher kaufte der Spieler eine
 		# Einheit, ohne zu sehen, was sie kann.
-		(_recruit_labels[u] as Label).text = "%s (T%d): %d da, +%d/Wo\n%s" % [
-			UnitType.name_of(u), UnitType.tier_of(u), have, UnitType.growth_of(u),
+		(_recruit_labels[u] as Label).text = "%s: noch %d zu haben\n(jede Woche kommen %d dazu)\n%s" % [
+			UnitType.name_of(u), have, UnitType.growth_of(u),
 			UnitArt.stat_line(u)]
 		var purse: Wallet = _wallet()
 		var afford: bool = purse != null \

@@ -331,7 +331,7 @@ func _test_calendar_free(cs) -> bool:
 	for uid in UnitType.all_ids():
 		names.append(UnitType.name_of(String(uid)))
 	names.sort_custom(func(a, b): return String(a).length() > String(b).length())
-	cs._cal.text = "Tag 7  Woche 4  Monat 12  Jahr 10\nWoche des %s" % String(names[0])
+	cs._cal.text = "Tag 7  Woche 4  Monat 12  Jahr 10   Woche des %s" % String(names[0])
 	await process_frame
 	var r: Rect2 = cs._cal.get_rect()
 	var hits: Array = []

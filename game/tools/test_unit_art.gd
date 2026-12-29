@@ -216,7 +216,7 @@ func _test_recruit_panel() -> void:
 		"Name in der Zeile ('%s')" % (lbl.text if lbl != null else ""))
 	_check(lbl != null and lbl.text.contains("TP%d" % UnitType.hp_of("men_archer")),
 		"Kampfwerte in der Zeile")
-	_check(lbl != null and lbl.text.contains("+%d/Wo" % UnitType.growth_of("men_archer")),
+	_check(lbl != null and lbl.text.contains("jede Woche kommen %d dazu" % UnitType.growth_of("men_archer")),
 		"Wachstum weiterhin drin")
 	cs.queue_free()
 	_done.append("_test_recruit_panel")

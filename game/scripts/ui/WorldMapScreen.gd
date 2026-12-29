@@ -713,7 +713,9 @@ func _ready() -> void:
 	var hero_btn := get_node_or_null(hero_button_path) as Button
 	if hero_btn != null:
 		hero_btn.pressed.connect(_on_hero_btn)
+	_build_resource_bar()
 	_build_combat_label()
+	_build_info_panel()
 	_build_city_screen()
 	_build_victory_panel()
 
@@ -1745,6 +1747,7 @@ const TOPBAR_FONT_SIZE := 21
 
 
 func _update_labels() -> void:
+	_update_resource_bar()
 	var ml := get_node_or_null(mp_label_path) as Label
 	if ml == null:
 		return
@@ -1757,7 +1760,6 @@ func _update_labels() -> void:
 		ml.add_theme_font_size_override("font_size", TOPBAR_FONT_SIZE)
 	var bonus: int = _combat_bonus()
 	var line1: Array = [
-		_calendar_long(),
 		"Stufe %d" % int(_hero.level),
 		# In FELDERN, nicht in Punkten: die Punkte-Einheit ist seit M7
 		# Teil 2 vierfach feiner (Movement.UNIT), und "Zug 40/40" liest
@@ -1776,17 +1778,8 @@ func _update_labels() -> void:
 	var grace: int = _grace_left()
 	if grace >= 0:
 		line1.append("OHNE STADT: %d Tage" % grace)
-	# Ressourcen: nur Bestaende ungleich null, sonst wird die Zeile auf
-	# schmalen Displays zu lang.
-	var line2: Array = ["%d Gold" % _purse.get_amount("gold")]
-	for rid in Wallet.RESOURCE_IDS:
-		if rid == "gold":
-			continue
-		var amt: int = _purse.get_amount(rid)
-		if amt > 0:
-			line2.append("%d %s" % [amt, Wallet.short_name(rid)])
-	line2.append("%d Erfahrung" % int(_hero.xp))
-	ml.text = "  ".join(line1) + "\n" + "  ".join(line2)
+	line1.append("%d Erfahrung" % int(_hero.xp))
+	ml.text = _calendar_long() + "\n" + "  ".join(line1)
 
 
 # --- Kalender-Helper: duenne Delegates auf GameCalendar (core/), wo die
@@ -1875,18 +1868,63 @@ func _prime_pool_for_building(city: Dictionary, bid: String) -> void:
 	city["pools"] = pools
 
 
+# Eigene Zeile fuer die Rohstoffe (It. 93). Vorher "20 H 10 E" in der
+# Kopfzeile - und eine Null fehlte ganz. Gold, Holz und Erz stehen IMMER da,
+# auch mit 0: die Null ist der Grund, warum man nicht bauen kann.
+const RES_FONT_SIZE := 28
+const RES_ALWAYS := ["gold", "wood", "ore"]
+var _res_label: Label
+
+
+func _build_resource_bar() -> void:
+	var lbl := Label.new()
+	lbl.name = "Rohstoffe"
+	lbl.anchor_right = 1.0
+	lbl.offset_left = 24
+	lbl.offset_right = -24
+	lbl.offset_top = 104
+	lbl.offset_bottom = 152
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.clip_text = true
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(lbl)
+	_res_label = lbl
+
+
+func _update_resource_bar() -> void:
+	if _res_label == null:
+		return
+	var parts: Array = []
+	for rid in Wallet.RESOURCE_IDS:
+		var amt: int = _purse.get_amount(rid)
+		if amt > 0 or rid in RES_ALWAYS:
+			parts.append(Wallet.amount_text(rid, amt))
+	_res_label.text = "     ".join(parts)
+	# Alle sieben passen nur kleiner. Schrumpfen statt abschneiden.
+	var font: Font = _res_label.get_theme_font("font")
+	var room: float = maxf(300.0, _res_label.size.x)
+	var fs: int = RES_FONT_SIZE
+	while fs > 16 and font.get_string_size(_res_label.text,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
+		if fs == RES_FONT_SIZE:
+			_res_label.text = "   ".join(parts)
+		fs -= 1
+	_res_label.add_theme_font_size_override("font_size", fs)
+
+
 func _build_combat_label() -> void:
 	var lbl := Label.new()
-	# Zwischen TopBar (y=32..96) und MapArea (y=120..). Volle Breite,
+	# Oben auf der Karte, unter der Rohstoffleiste. Volle Breite,
 	# zentriert, damit die Sieg-Meldung nicht uebersehen wird.
 	lbl.anchor_left = 0.0
 	lbl.anchor_right = 1.0
 	lbl.anchor_top = 0.0
 	lbl.anchor_bottom = 0.0
 	lbl.offset_left = 24
-	lbl.offset_top = 100
+	lbl.offset_top = 160
 	lbl.offset_right = -24
-	lbl.offset_bottom = 200
+	lbl.offset_bottom = 260
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	# ZWEI Zeilen mit Umbruch (It. 50). Ausgeschriebene Meldungen sind
@@ -2817,6 +2855,7 @@ func _handle_tap(pos: Vector2) -> void:
 	# Ein Tipp woandershin verwirft den Plan; unten wird ggf. neu geplant.
 	if target != _plan_target():
 		_plan_clear()
+	_show_info(target)
 	var target_city_idx: int = _city_at(target)
 	# Eigene Stadt:
 	#   - Held steht drauf            -> Panel oeffnen
@@ -2835,16 +2874,17 @@ func _handle_tap(pos: Vector2) -> void:
 			return
 		# Reachable: Laufen lassen, nicht aufschnappen.
 	if target == _hero.position:
-		_set_status("Tap auf Held (%d,%d)" % [target.x, target.y])
+		_set_status("Dein Held")
 		return
 	if not _costs.has(target):
 		if target_city_idx >= 0:
 			var fid0: int = int(_cities[target_city_idx]["faction"])
-			_set_status("Stadt %s (%d,%d)" % [FACTION_NAMES[fid0], target.x, target.y])
+			_set_status("Stadt %s - kein Weg" % FACTION_NAMES[fid0])
 		else:
 			var tiles: Array = _map["tiles"]
 			var tt: int = int(tiles[target.y * MAP_WIDTH + target.x])
-			_set_status("Tap %s (%d,%d)" % [_terrain_name(tt), target.x, target.y])
+			_set_status("Unerforscht" if _fog_get(_fog_player, target) == FOG_HIDDEN
+				else "%s - kein Weg" % _terrain_name(tt))
 		return
 	var cost: int = int(_costs[target])
 	if plan_first and not _plan_confirmed(target, target_city_idx):
@@ -2994,6 +3034,231 @@ func _arrive(target: Vector2i, cost: int, target_city_idx: int) -> void:
 		_set_status("Stadt %s" % FACTION_NAMES[fid2])
 	else:
 		_set_status("Angekommen, Rest %d" % Move.tiles_of(_hero.mp))
+
+
+# --- Auskunft (It. 93) ----------------------------------------------------
+# Jeder Tipp sagt zuerst, WAS dort steht: Name, Nutzen, Besitzer, Wache. Auf
+# dem Geraet war nicht zu erkennen, was man einnimmt oder angreift.
+
+var _info_panel: PanelContainer
+var _info_title: Label
+var _info_body: VBoxContainer
+
+
+func _build_info_panel() -> void:
+	var p := PanelContainer.new()
+	p.name = "Auskunft"
+	p.visible = false
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.06, 0.08, 0.93)
+	sb.border_color = Color(1.0, 0.85, 0.35)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(8)
+	sb.set_content_margin_all(18)
+	p.add_theme_stylebox_override("panel", sb)
+	p.anchor_right = 1.0
+	p.offset_left = 40
+	p.offset_right = -40
+	var vb := VBoxContainer.new()
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(vb)
+	_info_title = Label.new()
+	_info_title.add_theme_font_size_override("font_size", 34)
+	_info_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	vb.add_child(_info_title)
+	_info_body = VBoxContainer.new()
+	_info_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(_info_body)
+	add_child(p)
+	_info_panel = p
+
+
+func _hide_info() -> void:
+	if _info_panel != null:
+		_info_panel.visible = false
+
+
+func _show_info(cell: Vector2i) -> void:
+	if _info_panel == null:
+		return
+	var info: Dictionary = _info_at(cell)
+	if info.is_empty():
+		_hide_info()
+		return
+	_info_title.text = String(info["title"])
+	for c in _info_body.get_children():
+		_info_body.remove_child(c)
+		c.queue_free()
+	for ln in info["lines"]:
+		var l := Label.new()
+		l.text = String(ln[0])
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		l.add_theme_font_size_override("font_size", 28)
+		l.add_theme_color_override("font_color", ln[1])
+		# Breite VORGEBEN: sonst rechnet der Umbruch im ersten Bild mit
+		# Breite 0 und die Tafel wird tausende Pixel hoch.
+		l.custom_minimum_size.x = maxf(200.0, size.x - 80.0 - 40.0)
+		_info_body.add_child(l)
+	# Immer in der ANDEREN Bildhaelfte als das angetippte Feld - die Tafel
+	# darf weder das Ziel noch das Schild der Lauflinie verdecken.
+	var low: bool = _pixel_of_tile(cell).y > _map_area.size.y * 0.5
+	_info_panel.anchor_top = 0.0 if low else 1.0
+	_info_panel.anchor_bottom = _info_panel.anchor_top
+	_info_panel.grow_vertical = Control.GROW_DIRECTION_END if low \
+		else Control.GROW_DIRECTION_BEGIN
+	_info_panel.offset_top = 268.0 if low else -196.0
+	_info_panel.offset_bottom = _info_panel.offset_top
+	_info_panel.visible = true
+	# Ein Container schrumpft nicht von selbst auf kuerzeren Text zurueck.
+	_info_fit.call_deferred(low)
+
+
+func _info_fit(low: bool) -> void:
+	var h: float = _info_panel.get_combined_minimum_size().y
+	_info_panel.offset_top = 268.0 if low else -196.0 - h
+	_info_panel.offset_bottom = _info_panel.offset_top + h
+
+
+const INFO_TEXT := Color(0.93, 0.94, 0.97)
+const INFO_DIM := Color(0.70, 0.73, 0.80)
+
+
+# {} = nichts Besonderes (freies, erreichbares Feld). Sagt NIE mehr, als die
+# Karte an dieser Stelle schon zeigt: Wachen kommen aus _guard_labels().
+func _info_at(cell: Vector2i) -> Dictionary:
+	var fog: int = _fog_get(_fog_player, cell)
+	if fog == FOG_HIDDEN:
+		return {"title": "Unerforscht", "lines": [
+			["Was hier liegt, siehst du erst, wenn ein Held in die Nähe kommt.", INFO_TEXT]]}
+	var mi: int = _monster_at(cell)
+	if mi >= 0:
+		var seen: bool = String((_guard_labels().get(cell, {}) as Dictionary)
+			.get("text", "?")) != "?"
+		return {"title": _army_text(_monster_army(_monsters[mi])) if seen else "Monster",
+			"lines": _guard_lines(cell, _monster_army(_monsters[mi]), "Gegner", false)}
+	var ai: int = _ai_index_at(cell)
+	if ai >= 0 and fog == FOG_VISIBLE:
+		var eh: Hero = _enemies[ai]["hero"] as Hero
+		return {"title": "Gegnerischer Held", "lines": [
+			["Seine Armee: %s." % _army_text(eh.army), INFO_TEXT],
+			_threat_line(_threat_gold(eh.army))]}
+	var ci: int = _city_at(cell)
+	if ci >= 0:
+		var c: Dictionary = _cities[ci]
+		var lines: Array = [["Bringt %d Gold am Tag. Hier kannst du bauen und Truppen anwerben."
+			% CITY_INCOME, INFO_TEXT], _owner_line(int(c["owner"]))]
+		if int(c["owner"]) != OWNER_HERO:
+			lines += _guard_lines(cell, c.get("garrison_army", {}) as Dictionary, "Garnison", true)
+		return {"title": "Stadt (%s)" % FACTION_NAMES[int(c["faction"])], "lines": lines}
+	var oi: int = _object_at(cell)
+	if oi >= 0:
+		return _object_info(cell, _objects[oi])
+	if _hero != null and cell == _hero.position:
+		return {"title": "Dein Held", "lines": [["Armee: %s." % _army_text(_hero.army), INFO_TEXT]]}
+	if not _costs.has(cell):
+		var tt: int = int((_map["tiles"] as Array)[cell.y * MAP_WIDTH + cell.x])
+		return {"title": _terrain_name(tt), "lines": [
+			["Hier kommt niemand durch." if Move.step_cost(tt) <= 0
+				else "Zurzeit führt kein Weg dorthin.", INFO_TEXT]]}
+	return {}
+
+
+func _object_info(cell: Vector2i, o: Dictionary) -> Dictionary:
+	var kind: int = int(o["kind"])
+	var res: String = String(o.get("resource", "gold"))
+	var title: String = ""
+	var what: String = ""
+	var lines: Array = []
+	match kind:
+		OBJECT_MINE:
+			title = MapObj.mine_name(res)
+			what = "Bringt jeden Tag %s, solange sie dir gehört." \
+				% Wallet.amount_text(res, int(o["gold"]))
+		OBJECT_TREASURE:
+			title = "Schatztruhe"
+			what = "Einmalig Gold oder ein Artefakt."
+		OBJECT_PILE:
+			title = "Vorrat: %s" % Wallet.display_name(res)
+			what = "Einmalig zum Mitnehmen."
+		OBJECT_WELL:
+			title = "Brunnen"
+			what = "Füllt das Mana deines Helden auf, einmal am Tag."
+		OBJECT_LEARNING:
+			title = "Lehrmeister"
+			what = "Einmalig %d Erfahrung." % LEARNING_XP
+		OBJECT_WINDMILL:
+			title = "Windmühle"
+			what = "Jede Woche einmal ein seltener Rohstoff."
+		_:
+			if SHRINE_STATS.has(kind):
+				title = String(SHRINE_STATS[kind][1])
+				what = "Einmalig +1 %s für deinen Helden." \
+					% Skills.PRIMARY_NAMES.get(String(SHRINE_STATS[kind][0]), "")
+			else:
+				title = MapObj.name_of(kind)
+				what = MapObj.effect_of(kind)
+				if kind == OBJECT_DWELLING:
+					title = "Behausung: %s" % UnitType.name_of(res)
+				elif kind == OBJECT_KEYMASTER or kind == OBJECT_BORDER_GATE:
+					title += " (%s)" % res
+					if _keys.has(res):
+						lines.append(["Den Schlüssel hast du.", Color(0.45, 1.0, 0.45)])
+	lines.push_front([what, INFO_TEXT])
+	if kind == OBJECT_MINE or kind == OBJECT_DWELLING:
+		lines.append(_owner_line(int(o.get("owner", OWNER_NEUTRAL))))
+	if bool(o.get("used", false)):
+		lines.append(["Schon besucht, hier gibt es nichts mehr.", INFO_DIM])
+	elif int(o.get("used_week", -1)) == GameCalendar.week_total(_turn_number):
+		lines.append(["Diese Woche schon geleert.", INFO_DIM])
+	elif int(o.get("used_turn", -1)) == _turn_number:
+		lines.append(["Heute schon genutzt.", INFO_DIM])
+	elif int(o.get("owner", OWNER_NEUTRAL)) != OWNER_HERO:
+		lines += _guard_lines(cell, _object_guard_army(o), "Wache", true)
+	return {"title": title, "lines": lines}
+
+
+func _owner_line(owner: int) -> Array:
+	if owner == OWNER_HERO:
+		return ["Gehört dir.", Color(0.45, 1.0, 0.45)]
+	if _is_ai_owner(owner):
+		return ["Gehört einem Gegner.", _ai_ring_color(owner).lightened(0.35)]
+	return ["Gehört noch niemandem.", INFO_DIM]
+
+
+# `can_be_empty`: hier KANN auch niemand stehen. Ausser Sicht muss der Satz
+# dann fuer beides gleich lauten, sonst verriete sein Fehlen die Antwort.
+func _guard_lines(cell: Vector2i, army: Dictionary, word: String,
+		can_be_empty: bool) -> Array:
+	var lbl: Dictionary = _guard_labels().get(cell, {}) as Dictionary
+	if lbl.is_empty():
+		if can_be_empty and _fog_get(_fog_player, cell) != FOG_VISIBLE:
+			return [["Gerade nicht in Sicht. Ob jemand Wache hält, siehst du aus der Nähe.", INFO_DIM]]
+		return [["Unbewacht.", Color(0.45, 1.0, 0.45)]] if can_be_empty else []
+	if String(lbl["text"]) == "?":
+		return [["%s: Stärke erst aus der Nähe zu erkennen." % word, INFO_DIM]]
+	return [["%s: %s." % [word, _army_text(army)], INFO_TEXT],
+		_threat_line(_threat_gold(army))]
+
+
+# Dieselbe Regel wie die Farbe der Zahl auf der Karte, in Worten.
+func _threat_line(threat: int) -> Array:
+	var own: int = _player_gold_power()
+	var col: Color = _threat_color(own, threat)
+	if own < threat:
+		return ["Stärker als du - Finger weg!", col]
+	if float(own) >= float(threat) * THREAT_SAFE_FACTOR:
+		return ["Leicht zu schlagen.", col]
+	return ["Knapp - rechne mit Verlusten.", col]
+
+
+func _army_text(army: Dictionary) -> String:
+	var parts: Array = []
+	for uid in army.keys():
+		if int(army[uid]) > 0:
+			parts.append("%d %s" % [int(army[uid]), UnitType.name_of(String(uid))])
+	return ", ".join(parts) if not parts.is_empty() else "keine Truppen"
 
 
 # --- Lauflinie (It. 90) ---------------------------------------------------
@@ -3168,6 +3433,7 @@ func _draw_plan() -> void:
 # --- Laufen (It. 87) ------------------------------------------------------
 
 func _walk_to(target: Vector2i, fights: bool, then: Callable) -> void:
+	_hide_info()
 	var blocked: Dictionary = _monster_cells()
 	var path: Array = Move.path_from_costs(_costs, _hero.position, target,
 		_map["tiles"], MAP_WIDTH, Skills.pathfinding_tier(_hero.skills), blocked)
@@ -3455,7 +3721,7 @@ func _on_hire_hero() -> void:
 		_set_status("Maximal %d Helden" % MAX_HEROES)
 		return
 	if not _purse.can_afford(HERO_HIRE_COST):
-		_set_status("Zu teuer: braucht %s" % Wallet.cost_text(HERO_HIRE_COST))
+		_set_status("Es fehlt: %s" % _purse.missing_text(HERO_HIRE_COST))
 		return
 	_purse.pay(HERO_HIRE_COST)
 	var h := Hero.new(Vector2i(city["pos"]), BASE_MAX_MP)
@@ -3511,6 +3777,7 @@ func _switch_hero(idx: int) -> void:
 	if idx < 0 or idx >= _heroes.size() or idx == _active_hero:
 		return
 	_active_hero = idx
+	_hide_info()
 	_recompute_costs()
 	_update_labels()
 	_request_redraw()
@@ -6271,6 +6538,7 @@ func _city_ctx(city_idx: int) -> Dictionary:
 # aufgerufen und dient damit zugleich als Refresh nach Aktionen.
 func _show_city(city_idx: int) -> void:
 	_selected_city = city_idx
+	_hide_info()
 	if _city_screen != null:
 		_city_screen.open(_city_ctx(city_idx))
 
@@ -6335,7 +6603,7 @@ func _buy_building(city_idx: int, bld_idx: int) -> void:
 	var bid: String = b["id"]
 	var cost: Dictionary = b["cost"]
 	if not _purse.can_afford(cost):
-		_set_status("Zu teuer: braucht %s" % Wallet.cost_text(cost))
+		_set_status("Es fehlt: %s" % _purse.missing_text(cost))
 		return
 	var city: Dictionary = _cities[city_idx]
 	var built: Array = city["buildings"]
@@ -6373,7 +6641,7 @@ func _recruit_unit(city_idx: int, unit_id: String) -> void:
 	# neben Gold auch Edel-Ressourcen (z.B. Engel 3500G + 1 Edelstein).
 	var cost: Dictionary = UnitType.cost_dict_of(unit_id)
 	if not _purse.can_afford(cost):
-		_set_status("Zu teuer: braucht %s" % Wallet.cost_text(cost))
+		_set_status("Es fehlt: %s" % _purse.missing_text(cost))
 		return
 	var city: Dictionary = _cities[city_idx]
 	# Sicherheit: nur Einheiten der Stadt-Fraktion erlaubt. Falls ein
@@ -7112,6 +7380,7 @@ func _show_defeat_panel() -> void:
 
 
 func _on_end_turn() -> void:
+	_hide_info()
 	# Gebaeude-Effekte pro eigener Stadt:
 	#   Spaeher  -> max_mp hoch
 	#   Markt    -> Gold-Einkommen hoch

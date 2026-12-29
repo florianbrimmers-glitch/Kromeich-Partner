@@ -299,3 +299,42 @@ static func seer_quest(i: int) -> Dictionary:
 
 static func mine_model(resource: String) -> String:
 	return String(MINE_MODELS.get(resource, "obj_mine"))
+
+
+# Was bringt dieses Ding? Ein Satz fuer die Auskunft auf der Karte (It. 93).
+# Verraet nur, was die ART kann, nie den Inhalt des einzelnen Exemplars.
+static func effect_of(kind: int) -> String:
+	match kind:
+		CAMPFIRE: return "Einmalig Gold und ein Rohstoff."
+		ARTIFACT: return "Ein Gegenstand, der deinen Helden dauerhaft stärkt."
+		WATERMILL: return "Jede Woche einmal %d Gold." % WATERMILL_GOLD
+		STABLES: return "Mehr Bewegung bis zum Wochenende."
+		OASIS: return "Sofort mehr Bewegung, einmal am Tag."
+		LOOKOUT: return "Deckt die Umgebung weit auf."
+		ARENA: return "Einmalig +%d Angriff oder +%d Verteidigung." % [ARENA_BONUS, ARENA_BONUS]
+		FOUNTAIN: return "Glück +%d bis zum nächsten Kampf." % FOUNTAIN_LUCK
+		TEMPLE: return "Moral +%d bis zum nächsten Kampf." % TEMPLE_MORALE
+		TREE: return "Dein Held steigt einmalig eine Stufe auf."
+		WITCH_HUT: return "Lehrt deinen Helden einmalig eine Fähigkeit."
+		MAGIC_SHRINE: return "Lehrt deinen Helden einmalig einen Zauber."
+		PRISON: return "Befreit einen Helden, der sich dir anschließt."
+		TRADING_POST: return "Rohstoffe tauschen, günstiger als am Markt."
+		DWELLING: return "Hier kannst du jede Woche Truppen anwerben."
+		CRYPT, DWARF_TREASURY, DRAGON_HOARD:
+			return "Viel Beute, aber starke Wächter."
+		PORTAL: return "Bringt dich sofort zum anderen Portal."
+		SEER_HUT: return "Der Seher will Rohstoffe und belohnt dich dafür."
+		BORDER_GATE: return "Versperrt den Pass. Öffnet mit dem Schlüssel seiner Farbe."
+		KEYMASTER: return "Gibt dir den Schlüssel für das Grenztor seiner Farbe."
+	return ""
+
+
+const MINE_NAMES := {
+	"gold": "Goldmine", "wood": "Sägewerk", "ore": "Erzgrube",
+	"mercury": "Quecksilbermine", "sulfur": "Schwefelgrube",
+	"crystal": "Kristallmine", "gems": "Edelsteinmine",
+}
+
+
+static func mine_name(resource: String) -> String:
+	return String(MINE_NAMES.get(resource, "Mine"))
