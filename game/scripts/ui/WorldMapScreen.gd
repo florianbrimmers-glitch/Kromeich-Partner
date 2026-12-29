@@ -564,6 +564,16 @@ var _walk_target: Vector2i = Vector2i(-1, -1)
 var _walk_follow: bool = true
 # Blickrichtung je Held (Instanz-ID -> Winkel), reine Anzeige.
 var _facing: Dictionary = {}
+
+# --- Laufende Gegner (It. 88) ---
+# Weg des zuletzt gezogenen KI-Helden und ob an seinem Ende ein Kampf gegen
+# den Spieler wartet.
+var _enemy_trail: Array = []
+var _enemy_attacks: bool = false
+var _walk_is_enemy: bool = false
+var _walk_color: Color = Color.WHITE
+# Zeigt die Karte den Laeufer gerade? Im Nebel nicht.
+var _walk_shown: bool = true
 var _view_offset: Vector2 = Vector2.ZERO
 var _pan_active: bool = false
 var _pan_start_pos: Vector2 = Vector2.ZERO
@@ -2147,7 +2157,7 @@ func _draw_map() -> void:
 		if ph == null:
 			continue
 		var active: bool = (hi == _active_hero)
-		var hero_at: Vector2 = _walk_pos if ph == _walk_hero else Vector2(ph.position)
+		var hero_at: Vector2 = _shown_pos(ph)
 		var hero_px := origin + hero_at * _tile_size
 		var center := hero_px + Vector2(_tile_size * 0.5, _tile_size * 0.5)
 		if hero_tex != null:
@@ -2172,10 +2182,8 @@ func _draw_map() -> void:
 		var efill: Color = _ai_ring_color(eoid)
 		var ering: Color = efill.darkened(0.55)
 		if eh != null:
-			var ex := eh.position
-			var efog: int = _fog_get(_fog_player, ex)
-			if efog == FOG_VISIBLE:
-				var epx := origin + Vector2(ex.x * _tile_size, ex.y * _tile_size)
+			if _enemy_shown(eh):
+				var epx := origin + _shown_pos(eh) * _tile_size
 				var ecenter := epx + Vector2(_tile_size * 0.5, _tile_size * 0.5)
 				# Gegner als Sprite mit Fraktions-Modulate.
 				var enemy_tex: Texture2D = _world_texture("units/enemy.svg")
@@ -2459,9 +2467,9 @@ func _map3d_apply() -> void:
 	if _map3d_dirty:
 		_map3d_dirty = false
 		_map3d.refresh(_map3d_ctx())
-	if _walk_hero != null:
+	if _walk_hero != null and _walk_shown:
 		_map3d.set_walker(_walk_pos, _facing_of(_walk_hero),
-			_hero_ring_color(_walk_hero), _walk_hop())
+			_walk_color, _walk_hop())
 	else:
 		_map3d.hide_walker()
 	_map3d_camera()
@@ -2577,9 +2585,9 @@ func _draw_minimap() -> void:
 		var eh: Hero = _enemies[i]["hero"] as Hero
 		if eh == null:
 			continue
-		if _fog_get(_fog_player, eh.position) != FOG_VISIBLE:
+		if not _enemy_shown(eh):
 			continue
-		var ep := Vector2(eh.position.x * cw + cw * 0.5, eh.position.y * ch + ch * 0.5)
+		var ep: Vector2 = (_shown_pos(eh) + Vector2(0.5, 0.5)) * Vector2(cw, ch)
 		_minimap.draw_circle(ep, max(1.5, min(cw, ch) * 0.45), _ai_ring_color(int(_enemies[i]["owner_id"])))
 	# Viewport-Rahmen: Ausschnitt, der aktuell in MapArea sichtbar ist.
 	var area: Vector2 = _map_area.size
@@ -2758,6 +2766,8 @@ func _handle_tap(pos: Vector2) -> void:
 		return
 	# Laeuft der Held gerade, heisst ein Tipp "mach hin" - er bringt ihn ans
 	# Ziel, statt ein zweites zu waehlen.
+	if _enemy_skip():
+		return
 	if _walking:
 		_walk_finish()
 		return
@@ -2979,6 +2989,9 @@ func _walk_to(target: Vector2i, fights: bool, then: Callable) -> void:
 		then.call()
 		return
 	_walk_hero = _hero
+	_walk_is_enemy = false
+	_walk_shown = true
+	_walk_color = _hero_ring_color(_hero)
 	_walk_target = target
 	_walk_follow = true
 	if path.size() == 1:
@@ -3007,8 +3020,12 @@ func _process(delta: float) -> void:
 		return
 	# Deckel: nach einem Ruckler soll der Held nicht drei Felder springen.
 	var dt: float = minf(delta, 0.05)
-	_walk_t += dt / maxf(0.001, walk_step_sec)
+	_walk_t += dt / maxf(0.001, _walk_pace())
 	var last: int = _walk_path.size() - 1
+	# Verborgene Schritte eines Gegners ueberspringen.
+	while _walk_is_enemy and _walk_t < float(last) and not _step_visible(
+			_walk_path[int(_walk_t)], _walk_path[int(_walk_t) + 1]):
+		_walk_t = floorf(_walk_t) + 1.0
 	if _walk_t >= float(last):
 		_walk_finish()
 		return
@@ -3017,6 +3034,10 @@ func _process(delta: float) -> void:
 	var b := Vector2(_walk_path[i + 1] as Vector2i)
 	_walk_pos = a.lerp(b, _walk_t - float(i))
 	_face(b - a)
+	if _walk_is_enemy:
+		_walk_shown = _fog_get(_fog_player, Vector2i(_walk_pos.round())) == FOG_VISIBLE
+		_request_view_redraw()
+		return
 	while _walk_seen <= i:
 		_walk_reveal(_walk_path[_walk_seen])
 		_walk_seen += 1
@@ -3026,13 +3047,85 @@ func _process(delta: float) -> void:
 	_request_view_redraw()
 
 
+# Den Marsch eines Gegners zeigen. false = es gibt nichts zu sehen, `then`
+# wurde NICHT gerufen.
+#
+# NUR, WAS DER SPIELER OHNEHIN SIEHT: Schritte im Nebel werden uebersprungen,
+# sonst verriete die Animation, wo die Gegner stecken. Und nur, wenn es im
+# Bild passiert - die Kamera jedem Gegner nachzuziehen, risse den Spieler
+# jede Runde aus seinem Ausschnitt. Ausnahme: er wird angegriffen.
+func _enemy_walk(h: Hero, owner_id: int, then: Callable) -> bool:
+	if walk_step_sec <= 0.0 or h == null or _enemy_trail.size() < 2:
+		return false
+	var first: int = -1
+	var last: int = -1
+	var on_screen: bool = false
+	var screen := Rect2(Vector2.ZERO, _map_area.size)
+	for i in range(_enemy_trail.size() - 1):
+		if not _step_visible(_enemy_trail[i], _enemy_trail[i + 1]):
+			continue
+		if first < 0:
+			first = i
+		last = i
+		if screen.has_point(_pixel_of_tile(_enemy_trail[i])) \
+				or screen.has_point(_pixel_of_tile(_enemy_trail[i + 1])):
+			on_screen = true
+	if first < 0 or not (on_screen or _enemy_attacks):
+		return false
+	var path: Array = _enemy_trail.slice(first, last + 2)
+	if not on_screen:
+		_center_view_on(path[path.size() - 1])
+	_walk_hero = h
+	_walk_is_enemy = true
+	_walk_shown = true
+	_walk_color = _ai_ring_color(owner_id)
+	_walk_target = path[path.size() - 1]
+	_walk_follow = false
+	_walk_begin(path, then)
+	return true
+
+
+func _step_visible(a: Vector2i, b: Vector2i) -> bool:
+	return _fog_get(_fog_player, a) == FOG_VISIBLE \
+		or _fog_get(_fog_player, b) == FOG_VISIBLE
+
+
+# Tipp oder Knopf waehrend der Gegner ziehen: den Rest der Phase sofort
+# abschliessen (bis zum Ende oder bis ein Kampf aufgeht).
+func _enemy_skip() -> bool:
+	if not (_walking and _walk_is_enemy):
+		return false
+	while _walking and _walk_is_enemy:
+		_walk_finish()
+	return true
+
+
+# Sekunden je Feld. Gegner ziehen zuegiger, und kein Marsch dauert laenger
+# als anderthalb Sekunden - es sind bis zu drei je Runde.
+func _walk_pace() -> float:
+	if not _walk_is_enemy:
+		return walk_step_sec
+	return minf(walk_step_sec * 0.75, 1.5 / maxf(1.0, float(_walk_path.size() - 1)))
+
+
+# Wo die Karte diesen Helden zeigt.
+func _shown_pos(h: Hero) -> Vector2:
+	return _walk_pos if h == _walk_hero else Vector2(h.position)
+
+
+func _enemy_shown(h: Hero) -> bool:
+	if h == _walk_hero:
+		return _walk_shown
+	return _fog_get(_fog_player, h.position) == FOG_VISIBLE
+
+
 # Ans Wegende springen und ausfuehren, was dort wartet.
 func _walk_finish() -> void:
 	if not _walking:
 		return
 	_walking = false
 	set_process(false)
-	while _walk_seen < _walk_path.size():
+	while not _walk_is_enemy and _walk_seen < _walk_path.size():
 		_walk_reveal(_walk_path[_walk_seen])
 		_walk_seen += 1
 	var end: Vector2i = _walk_path[_walk_path.size() - 1]
@@ -3041,6 +3134,7 @@ func _walk_finish() -> void:
 	_walk_pos = Vector2(end)
 	if end == _walk_target:
 		_walk_hero = null
+		_walk_is_enemy = false
 	else:
 		_face(Vector2(_walk_target - end))
 	var then: Callable = _walk_then
@@ -3067,6 +3161,7 @@ func _walk_settle() -> void:
 
 func _walk_reset() -> void:
 	_walking = false
+	_walk_is_enemy = false
 	_walk_hero = null
 	_walk_then = Callable()
 	_walk_path = []
@@ -3126,11 +3221,17 @@ func _walk_settled() -> bool:
 
 
 func _on_end_turn_pressed() -> void:
+	# Ein ungeduldiger zweiter Druck beendet die Gegnerphase, NICHT gleich
+	# den naechsten Tag.
+	if _enemy_skip():
+		return
 	if _walk_settled():
 		_on_end_turn()
 
 
 func _on_hero_btn() -> void:
+	if _enemy_skip():
+		return
 	if _walk_settled():
 		_open_hero_panel()
 
@@ -4921,7 +5022,7 @@ func _draw_map3d_labels() -> void:
 func _draw_hero_pointer() -> void:
 	if _hero == null:
 		return
-	var at: Vector2 = _walk_pos if _hero == _walk_hero else Vector2(_hero.position)
+	var at: Vector2 = _shown_pos(_hero)
 	var s: float = clampf(_tile_size * 0.17, 12.0, 30.0)
 	var tip: Vector2 = _pixel_of_point(at + Vector2(0.5, 0.5)) \
 		- Vector2(0.0, _tile_size * 0.80)
@@ -4985,13 +5086,13 @@ func _map3d_ctx() -> Dictionary:
 	var enemies_out: Array = []
 	for e in _enemies:
 		var eh: Hero = (e as Dictionary)["hero"] as Hero
-		if eh == null:
+		if eh == null or eh == _walk_hero:
 			continue
 		var ep: Vector2i = eh.position
 		# Nur zeigen, was der Spieler auch sieht.
 		var fi: int = ep.y * MAP_WIDTH + ep.x
 		if fi >= 0 and fi < _fog_player.size() and int(_fog_player[fi]) == FOG_VISIBLE:
-			enemies_out.append({"pos": ep,
+			enemies_out.append({"pos": ep, "rot": _facing_of(eh),
 				"color": _ai_ring_color(int((e as Dictionary)["owner_id"]))})
 	# Reichweite: dieselbe Bedingung, nach der die 2D-Karte eine Kachel
 	# hell laesst (_costs <= mp und sichtbar).
@@ -6283,20 +6384,24 @@ func _enemy_economy_for(idx: int) -> void:
 			break
 
 
-func _run_enemy_turn_for(idx: int) -> bool:
+func _enemy_march(idx: int) -> Callable:
 	# Einfache Gegner-KI: waehlt die naechstgelegene Nicht-eigene-Stadt
 	# (neutral, Spieler oder andere KI) per Dijkstra, laeuft mit
 	# Gradienten-Abstieg so weit wie MP reichen. Monster werden ignoriert
 	# (monsters_block=false), damit die KI nicht eingekesselt wird.
-	# Rueckgabe: true wenn der Zug abgeschlossen ist, false wenn ein
-	# Pflicht-Kampf-Overlay geoeffnet wurde und die AI-Phase suspendiert
-	# auf den Callback wartet.
+	# NUR DER MARSCH (It. 88). Der Weg steht danach in `_enemy_trail`;
+	# zurueck kommt, was am Ziel passieren soll - ein leerer Callable, wenn
+	# nichts wartet. So kann die Karte den Gegner erst laufen lassen und
+	# DANN kaempfen oder einnehmen. Der Callable liefert false, wenn ein
+	# Kampf-Overlay offen ist und die KI-Phase auf dessen Callback wartet.
+	_enemy_trail = []
+	_enemy_attacks = false
 	if idx < 0 or idx >= _enemies.size():
-		return true
+		return Callable()
 	var e: Dictionary = _enemies[idx]
 	var eh: Hero = e["hero"] as Hero
 	if eh == null:
-		return true
+		return Callable()
 	var oid: int = int(e["owner_id"])
 	var fog_e: Array = e["fog"]
 	var pls_pos: Vector2i = e["player_last_seen_pos"]
@@ -6308,6 +6413,7 @@ func _run_enemy_turn_for(idx: int) -> bool:
 	fog_e = e["fog"]
 	pls_pos = e["player_last_seen_pos"]
 	pls_turn = int(e["player_last_seen_turn"])
+	_enemy_trail = [eh.position]
 	var ecosts: Dictionary = _dijkstra(eh.position, false)
 	# Ziel-Auswahl: naechste nicht-eigene Stadt, fremde/neutrale Goldmine
 	# oder Schatzkiste - aber nur, wenn die KI das Feld schonmal gesehen
@@ -6510,18 +6616,18 @@ func _run_enemy_turn_for(idx: int) -> bool:
 				best_ex = pc
 				best_ep = pv
 		if best_ex < 0:
-			return true
+			return Callable()
 		target_kind = "explore"
 		target_idx = -1
 		target_cost = best_ex
 		target_pos = best_ep
 	if target_cost < 0:
-		return true
+		return Callable()
 	# Zweite Dijkstra vom Ziel aus, um Schritt-fuer-Schritt den Gradienten
 	# absteigen zu koennen. Einfacher als Pfad-Rekonstruktion.
 	var tcosts: Dictionary = _dijkstra(target_pos, false)
 	if not tcosts.has(eh.position):
-		return true
+		return Callable()
 	var tiles: Array = _map["tiles"]
 	var guard: int = 0
 	var cap: int = MAP_WIDTH + MAP_HEIGHT + 10
@@ -6582,10 +6688,12 @@ func _run_enemy_turn_for(idx: int) -> bool:
 			var ai_total: int = eh.total_count()
 			var next_idx: int = idx + 1
 			# allow_flee=true seit It. 42 - DER Kampf, der vorher Pflicht war.
-			_open_battle("Gegner-Held", ai_total, true, battle_terrain, func(r: Dictionary) -> void:
-				_on_ai_attack_result(r, idx, next_idx)
-			)
-			return false
+			_enemy_attacks = true
+			return func() -> bool:
+				_open_battle("Gegner-Held", ai_total, true, battle_terrain, func(r: Dictionary) -> void:
+					_on_ai_attack_result(r, idx, next_idx)
+				)
+				return false
 		# Gegner-Held einer anderen KI auf dem naechsten Schritt: Auto-
 		# Resolve-Kampf (kein Overlay, Spieler ist nicht beteiligt).
 		# Sieger = hoehere Gesamtarmee; Sieger nimmt proportionale
@@ -6608,14 +6716,34 @@ func _run_enemy_turn_for(idx: int) -> bool:
 				eh.apply_proportional_losses(def_total)
 				_enemies[other_idx]["hero"] = null
 				eh.position = best_next
+				_enemy_trail.append(best_next)
 				eh.mp -= best_step
 			else:
 				other_hero.apply_proportional_losses(att_total)
 				e["hero"] = null
-				return true
+				return Callable()
 			continue
 		eh.position = best_next
+		_enemy_trail.append(best_next)
 		eh.mp -= best_step
+	if eh.position != target_pos:
+		return Callable()
+	if target_kind == "city":
+		var tcity: Dictionary = _cities[target_idx]
+		_enemy_attacks = int(tcity.get("owner", OWNER_NEUTRAL)) == OWNER_HERO \
+			and not Garrison.is_empty(tcity.get("garrison_army", {}) as Dictionary)
+	return _enemy_arrive.bind(idx, target_kind, target_idx, target_pos)
+
+
+# Was der Gegner am Ziel tut. true = Zug fertig, false = Kampf-Overlay offen.
+func _enemy_arrive(idx: int, target_kind: String, target_idx: int,
+		target_pos: Vector2i) -> bool:
+	var e: Dictionary = _enemies[idx]
+	var eh: Hero = e["hero"] as Hero
+	if eh == null:
+		return true
+	var oid: int = int(e["owner_id"])
+	var tiles: Array = _map["tiles"]
 	# Ziel erreicht? Einnehmen/Einsammeln je nach Ziel-Art. KI hat keinen
 	# Kampfkraft-Bonus, nur ihre Armee zaehlt. Wenn die Wache zu stark ist,
 	# bleibt die KI einfach stehen und versucht es spaeter nochmal.
@@ -6845,12 +6973,27 @@ func _on_end_turn() -> void:
 func _advance_ai_phase(start_idx: int) -> void:
 	for ai_idx in range(start_idx, _enemies.size()):
 		_enemy_economy_for(ai_idx)
-		var done: bool = _run_enemy_turn_for(ai_idx)
-		if not done:
+		var walker: Hero = _enemies[ai_idx]["hero"] as Hero
+		var arrive: Callable = _enemy_march(ai_idx)
+		# Sieht der Spieler den Marsch, laeuft er erst ab; die Phase geht
+		# danach in _enemy_landed weiter.
+		if _enemy_walk(walker, int(_enemies[ai_idx]["owner_id"]),
+				_enemy_landed.bind(arrive, ai_idx)):
+			return
+		if arrive.is_valid() and not bool(arrive.call()):
 			return
 		if _game_lost:
 			break
 	_finalize_turn()
+
+
+func _enemy_landed(arrive: Callable, ai_idx: int) -> void:
+	if arrive.is_valid() and not bool(arrive.call()):
+		return
+	if _game_lost:
+		_finalize_turn()
+	else:
+		_advance_ai_phase(ai_idx + 1)
 
 
 func _finalize_turn() -> void:
@@ -7030,6 +7173,7 @@ func _on_help() -> void:
 
 
 func _on_back() -> void:
+	_enemy_skip()
 	# Einen laufenden Marsch zu Ende bringen, sonst ginge er verloren.
 	if _walking and _walk_path[_walk_path.size() - 1] == _walk_target:
 		_walk_finish()
@@ -7227,5 +7371,9 @@ func _notification(what: int) -> void:
 	# Wechselt die App mitten in einer Geste, kommt das Loslassen nie an.
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_touch_reset()
+	# Nicht mitten in der Gegnerphase sichern: die Einnahmen sind schon
+	# gebucht, der Tag aber noch nicht gezaehlt.
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_enemy_skip()
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_save_now()

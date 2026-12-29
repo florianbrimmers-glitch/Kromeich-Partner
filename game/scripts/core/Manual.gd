@@ -62,7 +62,7 @@ static func sections(n: Dictionary) -> Array:
 			"Pässe: einer mit Grenztor (den Schlüssel gibt der",
 			"Schlüsselmeister derselben Farbe), einer mit Passwächter.",
 			"Ein Finger zieht die Karte, zwei Finger zoomen. Läuft der",
-			"Held, bringt ihn ein Tipp sofort ans Ziel.",
+			"Held oder ein Gegner, beendet ein Tipp den Marsch sofort.",
 		])],
 		["Kampf", "\n".join([
 			"Gitter %s x %s. Du bist links, der Gegner rechts." % [

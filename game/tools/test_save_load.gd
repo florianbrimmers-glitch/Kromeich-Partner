@@ -147,6 +147,7 @@ func _test_scene_roundtrip() -> void:
 	print("== Szenen-Roundtrip ==")
 	var scene := load("res://scenes/WorldMap.tscn") as PackedScene
 	var wm := scene.instantiate()
+	wm.set("walk_step_sec", 0.0)
 	root.add_child(wm)
 	await process_frame
 	# Deterministisch neu starten und 2 Tage simulieren.

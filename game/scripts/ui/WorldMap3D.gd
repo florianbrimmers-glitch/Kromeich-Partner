@@ -533,7 +533,8 @@ func _place_things(ctx: Dictionary, fog: Array, w: int, per_model: Dictionary) -
 			DISC_MODEL, md.get("color", Color(0.9, 0.35, 0.3)) as Color)
 	for e in (ctx.get("enemies", []) as Array):
 		add.call(HERO_MODEL, Vector2i((e as Dictionary)["pos"]), FIGURE_SIZE,
-			RING_MODEL, (e as Dictionary).get("color", Color(0.9, 0.3, 0.3)) as Color)
+			RING_MODEL, (e as Dictionary).get("color", Color(0.9, 0.3, 0.3)) as Color, 1.0,
+			float((e as Dictionary).get("rot", REST_ROT)))
 	for hh in (ctx.get("heroes", []) as Array):
 		add.call(HERO_MODEL, Vector2i((hh as Dictionary)["pos"]), FIGURE_SIZE,
 			RING_MODEL, (hh as Dictionary).get("color", Color.WHITE) as Color, 1.0,

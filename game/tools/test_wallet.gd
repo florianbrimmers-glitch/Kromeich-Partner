@@ -83,6 +83,7 @@ func _test_market_and_building() -> void:
 	# Direkt gegen die Konstanten/Pfade im WorldMapScreen testen.
 	var scene := load("res://scenes/WorldMap.tscn") as PackedScene
 	var wm := scene.instantiate()
+	wm.set("walk_step_sec", 0.0)
 	root.add_child(wm)
 	# _ready laeuft asynchron - _start wird unten explizit gerufen, die
 	# Werte danach sind deterministisch.
@@ -174,6 +175,7 @@ func _test_mine_income() -> void:
 	print("== Ressourcen-Minen im Spiel ==")
 	var scene := load("res://scenes/WorldMap.tscn") as PackedScene
 	var wm := scene.instantiate()
+	wm.set("walk_step_sec", 0.0)
 	root.add_child(wm)
 	await process_frame
 	wm.call("_start", 777, 1)

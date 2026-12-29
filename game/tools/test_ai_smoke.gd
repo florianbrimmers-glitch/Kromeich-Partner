@@ -19,6 +19,7 @@ var _fails: int = 0
 func _init() -> void:
 	var scene := load("res://scenes/WorldMap.tscn") as PackedScene
 	var wm := scene.instantiate()
+	wm.set("walk_step_sec", 0.0)
 	root.add_child(wm)
 	await process_frame
 	wm.call("_start", 999, 2)

@@ -28,6 +28,9 @@ func _init() -> void:
 	await _test_walk()
 	await _test_walk_into_battle()
 	await _test_walk_equals_jump()
+	await _test_enemy_walks()
+	await _test_enemy_attack()
+	await _test_enemy_turns_equal()
 	for m in get_method_list():
 		var mn: String = String(m["name"])
 		if mn.begins_with("_test") and not _done.has(mn):
@@ -236,6 +239,7 @@ func _test_walk() -> void:
 	var day: int = wm._turn_number
 	wm._handle_tap(wm._pixel_of_tile(t3))
 	(wm.get_node(wm.end_turn_button_path) as Button).pressed.emit()
+	wm._enemy_skip()
 	_check(h.position == t3 and wm._turn_number == day + 1, "Ende Tag unterwegs: Zug zaehlt, Tag endet")
 	wm.queue_free()
 	await process_frame
@@ -314,3 +318,167 @@ func _test_walk_equals_jump() -> void:
 		await process_frame
 	_check(states[0] == states[1], "Position und Nebel sind gleich")
 	_done.append("_test_walk_equals_jump")
+
+
+# Gegner 0 so stellen, dass er ein festes Ziel hat: ein Schatz `far` Felder
+# weiter auf seinem Weg. Liefert [Start, Ziel] oder [].
+func _stage_enemy(wm, seen: bool) -> Array:
+	# Alle anderen Ziele weg, damit nur EIN Gegner und EIN Schatz bleiben.
+	for i in range(1, wm._enemies.size()):
+		wm._enemies[i]["hero"] = null
+	wm._monsters.clear()
+	wm._objects.clear()
+	wm._cities = wm._cities.filter(func(c): return int(c["owner"]) == wm.OWNER_HERO)
+	wm._recompute_costs()
+	var h = wm._hero
+	var eh = wm._enemies[0]["hero"]
+	eh.gold = 0
+	var path: Array = []
+	for k in wm._costs.keys():
+		if wm._city_at(k) >= 0 or absi(k.x - h.position.x) + absi(k.y - h.position.y) < 2:
+			continue
+		var p: Array = Move.path_from_costs(wm._costs, h.position, k, wm._map["tiles"], 18)
+		if p.size() == 7:
+			path = p
+			break
+	if path.is_empty():
+		return []
+	var from: Vector2i = path[6]
+	var to: Vector2i = path[2]
+	eh.position = from
+	wm._objects.append({"pos": to, "kind": wm.OBJECT_TREASURE, "owner": -1,
+		"guard": 0, "gold": 100, "resource": "gold"})
+	for i in range(wm._fog_player.size()):
+		wm._fog_player[i] = 2 if seen else 0
+	wm._center_view_on(to)
+	return [from, to]
+
+
+func _test_enemy_walks() -> void:
+	print("== Gegner laufen sichtbar, im Nebel unsichtbar ==")
+	for seen in [true, false]:
+		var wm = await _make()
+		var st: Array = _stage_enemy(wm, seen)
+		_check(st.size() == 2, "Aufstellung steht")
+		var eh = wm._enemies[0]["hero"]
+		var day: int = wm._turn_number
+		var btn := wm.get_node(wm.end_turn_button_path) as Button
+		btn.pressed.emit()
+		if not seen:
+			_check(not wm._walking and wm._turn_number == day + 1,
+				"im Nebel: kein Lauf, keine Verzoegerung, kein Hinweis")
+			wm.queue_free()
+			await process_frame
+			continue
+		_check(wm._walking and wm._walk_is_enemy and wm._walk_hero == eh, "der Gegner laeuft")
+		_check(wm._turn_number == day, "der Tag endet erst nach seinem Zug")
+		_check(wm._objects.size() == 1, "der Schatz liegt noch, solange er unterwegs ist")
+		var last: Vector2 = wm._walk_pos
+		var jump: float = 0.0
+		var n: int = 0
+		while wm._walk_hero == eh and wm._walking and n < 4000:
+			n += 1
+			await process_frame
+			if wm._walk_hero == eh:
+				jump = maxf(jump, last.distance_to(wm._walk_pos))
+				last = wm._walk_pos
+		_check(n > 10 and jump < 0.8, "Schritt fuer Schritt (%d Bilder, groesster %.2f)" % [n, jump])
+		_check(wm._objects.is_empty() and wm._turn_number == day + 1,
+			"am Ziel eingesammelt, danach endet der Tag (%d Objekte, Tag %d -> %d, Gegner %s, Ziel %s)"
+				% [wm._objects.size(), day, wm._turn_number, eh.position, st[1]])
+		_check(wm._walk_hero == null and not wm._walk_is_enemy, "keine haengende Anzeige")
+		# Doppelter Druck auf Ende Tag = EIN Tag.
+		_stage_enemy(wm, true)
+		day = wm._turn_number
+		btn.pressed.emit()
+		_check(wm._walking and wm._walk_is_enemy, "naechste Runde: er laeuft wieder")
+		btn.pressed.emit()
+		_check(wm._turn_number == day + 1 and not wm._walking,
+			"zweiter Druck ueberspringt den Lauf, aber keinen Tag")
+		# Und ein Tipp auf die Karte bewegt dabei nicht den eigenen Helden.
+		_stage_enemy(wm, true)
+		var hp: Vector2i = wm._hero.position
+		btn.pressed.emit()
+		wm._handle_tap(wm._pixel_of_tile(_free_target(wm)))
+		_check(not wm._walking and wm._hero.position == hp, "Tipp ueberspringt nur")
+		wm.queue_free()
+		await process_frame
+	_done.append("_test_enemy_walks")
+
+
+func _test_enemy_attack() -> void:
+	print("== Angriff auf den Spieler: erst laufen, dann kaempfen ==")
+	var wm = await _make()
+	_stage_enemy(wm, true)
+	wm._objects.clear()
+	wm._turn_number = 60
+	var h = wm._hero
+	var eh = wm._enemies[0]["hero"]
+	# Held weg von seiner Stadt, damit der Angriff IHM gilt.
+	for k in wm._costs.keys():
+		if wm._city_at(k) < 0 and int(wm._costs[k]) == Move.UNIT:
+			h.position = k
+	wm._recompute_costs()
+	eh.army = {"goblin": 5000} if eh.army.is_empty() else {eh.army.keys()[0]: 5000}
+	wm._enemies[0]["fog"].fill(2)
+	wm._fog_player.fill(2)
+	wm._center_view_on(Vector2i(17, 25))
+	var btn := wm.get_node(wm.end_turn_button_path) as Button
+	btn.pressed.emit()
+	var walked: bool = wm._walking and wm._walk_is_enemy
+	_check(walked and _battle(wm) == null, "der Angreifer laeuft erst heran")
+	_check(Rect2(Vector2.ZERO, wm._map_area.size).has_point(
+		wm._pixel_of_point(wm._walk_pos + Vector2(0.5, 0.5))), "die Kamera zeigt den Angriff")
+	var n: int = 0
+	while wm._walking and n < 4000:
+		n += 1
+		await process_frame
+	var o = _battle(wm)
+	_check(o != null, "dann beginnt der Kampf")
+	var day: int = wm._turn_number
+	if o != null:
+		o.emit_signal("battle_finished", {"outcome": "victory", "casualties": {},
+			"player_remaining": h.army.duplicate()})
+	wm._enemy_skip()
+	_check(wm._turn_number == day + 1, "nach dem Kampf geht die Runde zu Ende")
+	wm.queue_free()
+	await process_frame
+	_done.append("_test_enemy_attack")
+
+
+# Zehn Tage Gegnerphase, mit und ohne Animation: derselbe Spielstand.
+func _test_enemy_turns_equal() -> void:
+	print("== Gegnerphase mit und ohne Animation gleich ==")
+	var states: Array = []
+	var longest: int = 0
+	var walks: int = 0
+	for step in [0.0, 0.14]:
+		var wm = await _make(7)
+		wm.walk_step_sec = step
+		for d in range(10):
+			# Alles sichtbar, damit jeder Marsch wirklich abgespielt wird.
+			wm._fog_player.fill(2)
+			wm._zoom_to(1.0, Vector2(9, 13), wm._map_area.size * 0.5)
+			wm._on_end_turn()
+			longest = maxi(longest, wm._enemy_trail.size() - 1)
+			while wm._walking or _battle(wm) != null:
+				if wm._walking:
+					walks += 1
+					await process_frame
+					wm._walk_finish()
+				else:
+					_battle(wm).emit_signal("battle_finished", {"outcome": "flee"})
+					await process_frame
+		var snap: Array = [wm._turn_number, wm._purse.get_amount("gold"), wm._objects.size()]
+		for e in wm._enemies:
+			var eh = e["hero"]
+			snap.append([] if eh == null else [eh.position, eh.gold, eh.army])
+		for c in wm._cities:
+			snap.append(c["owner"])
+		states.append(JSON.stringify(snap))
+		wm.queue_free()
+		await process_frame
+	print("        laengster Marsch: %d Felder" % longest)
+	_check(walks > 3, "Maersche wurden abgespielt (%d)" % walks)
+	_check(states[0] == states[1], "gleicher Spielstand nach zehn Tagen")
+	_done.append("_test_enemy_turns_equal")
