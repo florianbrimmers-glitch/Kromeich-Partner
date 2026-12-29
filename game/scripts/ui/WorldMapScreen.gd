@@ -646,6 +646,7 @@ var _no_city_since: int = -1
 var _enemies: Array = []
 # Was der Spieler nach der Gegnerphase als Erstes wissen muss.
 var _turn_alarm: String = ""
+var _hero_bar: VBoxContainer = null
 # Parallel zu _enemies: wo der SPIELER jede KI zuletzt gesichtet hat.
 # {pos: Vector2i, turn: int}. pos.x < 0 = nie gesehen.
 var _ai_seen_by_player: Array = []
@@ -724,6 +725,7 @@ func _ready() -> void:
 		hero_btn.pressed.connect(_on_hero_btn)
 	_build_resource_bar()
 	_build_combat_label()
+	_build_hero_bar()
 	_build_info_panel()
 	_build_city_screen()
 	_build_victory_panel()
@@ -1767,6 +1769,7 @@ const TOPBAR_FONT_SIZE := 21
 
 func _update_labels() -> void:
 	_update_resource_bar()
+	_update_hero_bar()
 	var ml := get_node_or_null(mp_label_path) as Label
 	if ml == null:
 		return
@@ -1958,6 +1961,57 @@ func _build_combat_label() -> void:
 	lbl.text = "Kampf: noch keiner"
 	add_child(lbl)
 	_combat_label = lbl
+
+
+# Heldenleiste am linken Kartenrand (It. 95): welche Helden habe ich, wo sind
+# sie, wer kann noch ziehen? Ein Tipp waehlt den Helden UND zeigt ihn - vorher
+# musste man ihn auf der Karte suchen oder das Heldenblatt kennen. Erst ab dem
+# zweiten Helden, vorher gibt es nichts zu waehlen.
+func _build_hero_bar() -> void:
+	_hero_bar = VBoxContainer.new()
+	_hero_bar.name = "Heldenleiste"
+	_hero_bar.position = Vector2(32, 270)
+	_hero_bar.add_theme_constant_override("separation", 10)
+	_hero_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_hero_bar)
+
+
+func _update_hero_bar() -> void:
+	if _hero_bar == null:
+		return
+	var n: int = _heroes.size() if _heroes.size() > 1 else 0
+	while _hero_bar.get_child_count() > n:
+		var old: Node = _hero_bar.get_child(_hero_bar.get_child_count() - 1)
+		_hero_bar.remove_child(old)
+		old.queue_free()
+	while _hero_bar.get_child_count() < n:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(190, 96)
+		b.add_theme_font_size_override("font_size", 24)
+		b.pressed.connect(_on_hero_bar.bind(_hero_bar.get_child_count()))
+		_hero_bar.add_child(b)
+	for i in range(n):
+		var h: Hero = _heroes[i] as Hero
+		var btn: Button = _hero_bar.get_child(i) as Button
+		btn.text = "Held %d\n%s" % [i + 1, "in der Stadt" if _city_at(h.position) >= 0
+			else "Zug %d/%d" % [Move.tiles_of(int(h.mp)), Move.tiles_of(int(h.max_mp))]]
+		var on: bool = i == _active_hero
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(0.10, 0.11, 0.15, 0.92)
+		box.border_color = Color(1.0, 0.86, 0.30) if on else Color(0.35, 0.37, 0.42)
+		box.set_border_width_all(4 if on else 2)
+		box.set_corner_radius_all(8)
+		for st in ["normal", "hover", "pressed"]:
+			btn.add_theme_stylebox_override(st, box)
+		btn.add_theme_color_override("font_color",
+			Color(1.0, 0.86, 0.30) if on else Color(0.85, 0.87, 0.92))
+
+
+func _on_hero_bar(idx: int) -> void:
+	if _modal_open() or _enemy_skip() or not _walk_settled() or idx >= _heroes.size():
+		return
+	_switch_hero(idx)
+	_center_view_on(_hero.position)
 
 
 func _set_combat(msg: String) -> void:
@@ -3743,7 +3797,13 @@ func _on_hire_hero() -> void:
 		_set_status("Es fehlt: %s" % _purse.missing_text(HERO_HIRE_COST))
 		return
 	_purse.pay(HERO_HIRE_COST)
-	var h := Hero.new(Vector2i(city["pos"]), BASE_MAX_MP)
+	# In die Stadt - steht dort schon ein Held, vor das Tor (It. 95). Vorher
+	# standen beide auf demselben Feld, und der neue war weder zu sehen noch
+	# anzutippen.
+	var at: Vector2i = Vector2i(city["pos"])
+	if _hero_index_at(at) >= 0:
+		at = _gate_spot(at)
+	var h := Hero.new(at, BASE_MAX_MP)
 	# Startarmee in der Fraktion DER STADT - nicht in der des Spielers:
 	# eine erobere Ork-Stadt wirbt Orks an, und die Moral-Regel aus M6
 	# (Fraktions-Mix kostet) wird damit zu einer echten Entscheidung.
@@ -3751,6 +3811,8 @@ func _on_hire_hero() -> void:
 	h.add_units(UnitType.starter_id_for_faction(fid), HERO_HIRE_UNITS)
 	h.mana = Spells.max_mana(int(h.knowledge))
 	_heroes.append(h)
+	_active_hero = _heroes.size() - 1
+	_plan_clear()
 	_recalc_max_mp()
 	h.mp = h.max_mp
 	# PFLICHT bei jedem "Held dazu"-Pfad: Nebel und Reichweite neu rechnen.
@@ -3762,11 +3824,41 @@ func _on_hire_hero() -> void:
 	_update_labels()
 	_request_redraw()
 	Sound.play("recruit")
-	_set_combat("Held angeworben (%d von %d) - %s" % [
-		_heroes.size(), MAX_HEROES,
-		Garrison.summary(h.army)])
+	_set_combat("Held %d ist da und steht %s" % [_heroes.size(),
+		"in der Stadt" if at == Vector2i(city["pos"]) else "vor dem Tor"])
+	_center_view_on(at)
 	if _city_screen != null and _city_screen.visible:
 		_city_screen.call("refresh", _city_ctx(_selected_city))
+
+
+# Der Knopf im Stadtschirm: anwerben und gleich zum Truppenverteilen (It.
+# 95). Ein neuer Held hat zwei Einheiten - als Naechstes will man ihm immer
+# etwas mitgeben.
+func _on_city_hire() -> void:
+	var before: int = _heroes.size()
+	_on_hire_hero()
+	if _heroes.size() == before or _city_screen == null:
+		return
+	var other: int = _hero_index_at(Vector2i(_cities[_selected_city]["pos"]))
+	if other == _active_hero:
+		_city_screen.open_garrison("Held %d ist da! Gib ihm Truppen mit."
+			% _heroes.size())
+		return
+	_city_screen.visible = false
+	_on_city_closed()
+	if other >= 0 and _neighbours(_hero.position, (_heroes[other] as Hero).position):
+		_open_army_exchange(other)
+
+
+# Der Held, der in dieser Stadt steht: der ausgewaehlte, sonst irgendeiner
+# (It. 95). Vorher zaehlte nur der ausgewaehlte - stand ein anderer in der
+# Stadt, hiess es "Held ist nicht in der Stadt".
+func _hero_in_city(city: Dictionary) -> Hero:
+	var p: Vector2i = Vector2i(city["pos"])
+	if _hero != null and _hero.position == p:
+		return _hero
+	var i: int = _hero_index_at(p)
+	return _heroes[i] as Hero if i >= 0 else null
 
 
 # Liegen die zwei Felder nebeneinander? ORTHOGONAL, weil die Bewegung auf
@@ -5066,31 +5158,40 @@ func _fill_exchange_panel() -> void:
 	for c in _xchg_rows.get_children():
 		c.queue_free()
 	if _xchg_title != null:
-		_xchg_title.text = "Armee tauschen: Held %d (%d) <-> Held %d (%d)" % [
-			_active_hero + 1, _hero.total_count(),
-			_xchg_other + 1, other.total_count()]
-	_exchange_side(_hero, other, "Held %d" % (_active_hero + 1), true)
+		_xchg_title.text = "Truppen tauschen"
+	_exchange_side(_hero, other, _active_hero, _xchg_other)
 	var sep := Panel.new()
 	sep.custom_minimum_size = Vector2(0, 3)
 	_xchg_rows.add_child(sep)
-	_exchange_side(other, _hero, "Held %d" % (_xchg_other + 1), false)
+	_exchange_side(other, _hero, _xchg_other, _active_hero)
 
 
-# Eine Seite des Austauschs. `to_right` steuert nur die Pfeilrichtung in
-# der Beschriftung - die Logik ist fuer beide Seiten dieselbe.
-func _exchange_side(from: Hero, to: Hero, who: String, to_right: bool) -> void:
+# Eine Seite des Austauschs. Der Knopf im Kopf gibt alles auf einmal ab; bis
+# It. 95 standen hier Kuerzel ("56 Go / 23 Wr") und Pfeile ohne Erklaerung.
+func _exchange_side(from: Hero, to: Hero, from_i: int, to_i: int) -> void:
+	var top := HBoxContainer.new()
+	_xchg_rows.add_child(top)
 	var head := Label.new()
-	head.text = "%s  -  %s" % [who, Garrison.summary(from.army)]
-	head.add_theme_font_size_override("font_size", 26)
-	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_xchg_rows.add_child(head)
+	head.text = "Held %d: %s" % [from_i + 1, "keine Truppen" if from.army.is_empty()
+		else "%d Einheiten" % from.total_count()]
+	head.add_theme_font_size_override("font_size", 30)
+	head.add_theme_color_override("font_color", Color(1.0, 0.86, 0.30))
+	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(head)
 	if from.army.is_empty():
 		return
+	var give := Button.new()
+	give.text = "Alle zu Held %d" % (to_i + 1)
+	give.custom_minimum_size = Vector2(300, 78)
+	give.add_theme_font_size_override("font_size", 28)
+	give.pressed.connect(func() -> void:
+		for k in from.army.keys():
+			_do_exchange(from, to, String(k), int(from.army[k])))
+	top.add_child(give)
 	var ids: Array = []
 	for k in from.army.keys():
 		ids.append(String(k))
 	ids.sort_custom(func(a, b): return UnitType.tier_of(a) < UnitType.tier_of(b))
-	var arrow: String = ">" if to_right else "<"
 	for uid in ids:
 		var u: String = String(uid)
 		var cnt: int = int(from.army[u])
@@ -5111,12 +5212,12 @@ func _exchange_side(from: Hero, to: Hero, who: String, to_right: bool) -> void:
 		# das, statt beim Druecken nichts zu tun.
 		var blocked: bool = not to.army.has(u) \
 			and to.army.size() >= Hero.MAX_ARMY_SLOTS
-		for pair in [[1, arrow], [cnt, arrow + arrow]]:
+		for pair in [[1, "1"], [cnt, "alle"]]:
 			var n: int = int(pair[0])
 			var b := Button.new()
 			b.text = String(pair[1])
 			b.add_theme_font_size_override("font_size", 30)
-			b.custom_minimum_size = Vector2(96, 78)
+			b.custom_minimum_size = Vector2(110, 78)
 			b.disabled = blocked
 			b.tooltip_text = "%d Einheit(en)" % n
 			b.pressed.connect(func() -> void: _do_exchange(from, to, u, n))
@@ -5575,6 +5676,7 @@ func _map3d_ctx() -> Dictionary:
 		heroes_out.append({
 			"pos": hh.position,
 			"rot": _facing_of(hh),
+			"front": _city_at(hh.position) >= 0,
 			"color": _hero_ring_color(hh),
 		})
 	var enemies_out: Array = []
@@ -5587,6 +5689,7 @@ func _map3d_ctx() -> Dictionary:
 		var fi: int = ep.y * MAP_WIDTH + ep.x
 		if fi >= 0 and fi < _fog_player.size() and int(_fog_player[fi]) == FOG_VISIBLE:
 			enemies_out.append({"pos": ep, "rot": _facing_of(eh),
+				"front": _city_at(ep) >= 0,
 				"color": _ai_ring_color(int((e as Dictionary)["owner_id"]))})
 	# Reichweite: dieselbe Bedingung, nach der die 2D-Karte eine Kachel
 	# hell laesst (_costs <= mp und sichtbar).
@@ -6233,6 +6336,21 @@ func _remove_object(obj: Dictionary) -> void:
 
 # Freies, begehbares Nachbarfeld fuer einen befreiten Helden - nicht das
 # Gefaengnis selbst, dort steht gleich der Befreier.
+# Wo ein neuer Held vor dem Tor wartet: auf offenem Gelaende neben der Stadt,
+# denn unter Baeumen sieht man ihn nicht. Sonst irgendein freies Feld.
+func _gate_spot(p: Vector2i) -> Vector2i:
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var q: Vector2i = p + (d as Vector2i)
+		if q.x < 0 or q.y < 0 or q.x >= MAP_WIDTH or q.y >= MAP_HEIGHT:
+			continue
+		var t: int = int(_map["tiles"][q.y * MAP_WIDTH + q.x])
+		if t == MapGen.TILE_FOREST or not Move.is_passable(t) or _hero_index_at(q) >= 0 \
+				or _object_at(q) >= 0 or _monster_at(q) >= 0 or _city_at(q) >= 0:
+			continue
+		return q
+	return _free_spot_near(p)
+
+
 func _free_spot_near(p: Vector2i) -> Vector2i:
 	var tiles: Array = _map["tiles"]
 	for d in [Vector2i(0, 1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1),
@@ -6530,7 +6648,7 @@ func _build_city_screen() -> void:
 	cs.plaza_tapped.connect(_set_status)
 	cs.market_trade_requested.connect(_on_market_trade)
 	cs.garrison_move_requested.connect(_on_garrison_move)
-	cs.hire_hero_requested.connect(_on_hire_hero)
+	cs.hire_hero_requested.connect(_on_city_hire)
 	cs.closed.connect(_on_city_closed)
 	_city_screen = cs
 
@@ -6540,13 +6658,16 @@ func _build_city_screen() -> void:
 # open()/refresh() neu gereicht.
 func _city_ctx(city_idx: int) -> Dictionary:
 	var city: Dictionary = _cities[city_idx]
+	var in_city: Hero = _hero_in_city(city)
 	return {
 		"city": city,
 		# "hero" bleibt fuer die ARMEE (Garnisons-Panel). Der Geldbeutel
 		# kommt seit M13a getrennt: er gehoert dem Spieler, nicht dem
 		# Helden, und der CityScreen darf ihn nicht mehr aus dem Helden
 		# lesen.
-		"hero": _hero,
+		"hero": in_city if in_city != null else _hero,
+		"hero_name": "Held %d" % (_heroes.find(in_city) + 1) if _heroes.size() > 1
+			else "Held",
 		"wallet": _purse,
 		# Anwerben (M13b): der Screen zeigt nur an, gerechnet wird hier.
 		"hire_cost": HERO_HIRE_COST,
@@ -6562,7 +6683,7 @@ func _city_ctx(city_idx: int) -> Dictionary:
 		# und "Woche des Greifs" aendert genau das.
 		"week_event": String(_week_event().get("title", "")),
 		"week_quiet": WeekFx.is_quiet(_week_event()),
-		"hero_here": _hero != null and _hero.position == Vector2i(city["pos"]),
+		"hero_here": in_city != null,
 	}
 
 
@@ -6693,15 +6814,15 @@ func _recruit_unit(city_idx: int, unit_id: String) -> void:
 	# Steht der Held in der Stadt, bekommt er die Einheit. Sonst wandert
 	# sie in die Garnison und verteidigt die Stadt - Fernverwaltung gibt
 	# es ja schon (eigene Stadt aus der Ferne antippen).
-	var hero_here: bool = _hero.position == Vector2i(city["pos"])
-	if hero_here:
+	var hero: Hero = _hero_in_city(city)
+	if hero != null:
 		# Stack-Limit: neuen Typ nur rein, wenn noch Slot frei ist.
 		# Bestehende Stacks koennen immer aufstocken.
-		if not _hero.can_add_unit(unit_id):
-			_set_status("Armee voll - max %d Stacks" % Hero.MAX_ARMY_SLOTS)
+		if not hero.can_add_unit(unit_id):
+			_set_status("Armee voll - höchstens %d Truppenarten" % Hero.MAX_ARMY_SLOTS)
 			return
 		_purse.pay(cost)
-		_hero.add_units(unit_id, 1)
+		hero.add_units(unit_id, 1)
 		_set_status("Rekrutiert: +1 %s" % UnitType.name_of(unit_id))
 	else:
 		_purse.pay(cost)
@@ -6722,7 +6843,8 @@ func _move_garrison(city_idx: int, unit_id: String, to_city: bool, all: bool) ->
 	if city_idx < 0 or city_idx >= _cities.size():
 		return
 	var city: Dictionary = _cities[city_idx]
-	if _hero == null or _hero.position != Vector2i(city["pos"]):
+	var hero: Hero = _hero_in_city(city)
+	if hero == null:
 		_set_status("Held muss in der Stadt stehen")
 		return
 	var gar: Dictionary = city.get("garrison_army", {}) as Dictionary
@@ -6733,19 +6855,20 @@ func _move_garrison(city_idx: int, unit_id: String, to_city: bool, all: bool) ->
 	# Vorher stand die Buchung hier zweimal von Hand, und der Armee-Tausch
 	# zwischen zwei Helden waere eine DRITTE Kopie geworden.
 	if to_city:
-		var n: int = _hero.count_of(unit_id) if all else 1
-		if int(Garrison.transfer(_hero.army, gar, unit_id, n, 0)) <= 0:
+		var n: int = Garrison.transfer(hero.army, gar, unit_id,
+			hero.count_of(unit_id) if all else 1, 0)
+		if n <= 0:
 			return
-		_set_status("%d %s -> Garnison" % [n, UnitType.short_of(unit_id)])
+		_set_status("%d %s in die Stadt" % [n, UnitType.name_of(unit_id)])
 	else:
-		var n2: int = int(gar.get(unit_id, 0)) if all else 1
-		if int(Garrison.transfer(gar, _hero.army, unit_id, n2,
-				Hero.MAX_ARMY_SLOTS)) <= 0:
+		var n2: int = Garrison.transfer(gar, hero.army, unit_id,
+			int(gar.get(unit_id, 0)) if all else 1, Hero.MAX_ARMY_SLOTS)
+		if n2 <= 0:
 			# Kein Platz mehr: das ist der haeufige Grund, also sagen.
-			if not _hero.can_add_unit(unit_id):
-				_set_status("Armee voll - max %d Stacks" % Hero.MAX_ARMY_SLOTS)
+			if not hero.can_add_unit(unit_id):
+				_set_status("Armee voll - höchstens %d Truppenarten" % Hero.MAX_ARMY_SLOTS)
 			return
-		_set_status("%d %s -> Held" % [n2, UnitType.short_of(unit_id)])
+		_set_status("%d %s zum Helden" % [n2, UnitType.name_of(unit_id)])
 	city["garrison_army"] = gar
 	_update_labels()
 	_show_city(city_idx)

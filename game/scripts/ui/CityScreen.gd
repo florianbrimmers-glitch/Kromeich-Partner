@@ -101,6 +101,12 @@ var _build_opened_ms: int = 0
 # Doppeltipp auf den Bauplatz, was darunter "Bauen" heisst.
 var build_lock_ms: int = 400
 var _gar_rows: VBoxContainer
+# Knoepfe fuer alles auf einmal samt Spaltenkoepfen; nur mit Held in der Stadt.
+var _gar_head: VBoxContainer
+var _gar_all: Dictionary = {}
+var _gar_ids: Array = []
+var _gar_note: String = ""
+const GAR_BTN_W := 110
 var _gar_title: Label
 var _hire_btn: Button
 var _cal: Label
@@ -1401,13 +1407,22 @@ func _build_recruit_panel() -> void:
 # Verschiebe-Buttons; ohne Held vor Ort zeigt es nur den Bestand, weil
 # Tauschen dann nicht geht.
 
-func _open_garrison_panel() -> void:
+func open_garrison(note: String = "") -> void:
 	if _gar_panel == null:
 		_build_garrison_panel()
+	_gar_note = note
 	_fill_garrison_rows()
 	_gar_panel.visible = true
 
 
+func _open_garrison_panel() -> void:
+	open_garrison()
+
+
+# Truppen zwischen Held und Stadt verteilen (It. 95 neu). Das alte Fenster
+# hatte vier 150er Knoepfe je Zeile und war damit breiter als es selbst:
+# "alle zum Helden" lag ausserhalb des Bildschirms. Jetzt zwei Spalten mit
+# Ueberschrift und oben je ein Knopf fuer alles auf einmal.
 func _build_garrison_panel() -> void:
 	var panel := Panel.new()
 	panel.visible = false
@@ -1415,10 +1430,10 @@ func _build_garrison_panel() -> void:
 	panel.anchor_top = 0.5
 	panel.anchor_right = 0.5
 	panel.anchor_bottom = 0.5
-	panel.offset_left = -460
-	panel.offset_top = -540
-	panel.offset_right = 460
-	panel.offset_bottom = 540
+	panel.offset_left = -500
+	panel.offset_top = -600
+	panel.offset_right = 500
+	panel.offset_bottom = 600
 	add_child(panel)
 	_gar_panel = panel
 
@@ -1441,22 +1456,60 @@ func _build_garrison_panel() -> void:
 
 	_gar_title = Label.new()
 	_gar_title.add_theme_font_size_override("font_size", 36)
+	_gar_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_gar_title.custom_minimum_size = Vector2(900, 0)
 	vb.add_child(_gar_title)
 
-	_gar_rows = VBoxContainer.new()
-	_gar_rows.add_theme_constant_override("separation", 10)
-	vb.add_child(_gar_rows)
+	_gar_head = VBoxContainer.new()
+	_gar_head.add_theme_constant_override("separation", 14)
+	vb.add_child(_gar_head)
+	var all_row := HBoxContainer.new()
+	all_row.add_theme_constant_override("separation", 14)
+	_gar_head.add_child(all_row)
+	for to_city in [false, true]:
+		var b := Button.new()
+		b.text = "Alle in die Stadt" if to_city else "Alle zum Helden"
+		b.custom_minimum_size = Vector2(0, 96)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 30)
+		b.pressed.connect(_move_all.bind(to_city))
+		all_row.add_child(b)
+		_gar_all[to_city] = b
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 10)
+	_gar_head.add_child(cols)
+	var gap := Control.new()
+	gap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(gap)
+	for t in ["zum Helden", "in die Stadt"]:
+		var l := Label.new()
+		l.text = t
+		l.custom_minimum_size = Vector2(GAR_BTN_W * 2 + 10, 0)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.add_theme_font_size_override("font_size", 24)
+		l.add_theme_color_override("font_color", Color(1.0, 0.86, 0.30))
+		cols.add_child(l)
 
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vb.add_child(spacer)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	vb.add_child(scroll)
+	_gar_rows = VBoxContainer.new()
+	_gar_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_gar_rows.add_theme_constant_override("separation", 10)
+	scroll.add_child(_gar_rows)
 
 	var close_btn := Button.new()
-	close_btn.text = "Schließen"
+	close_btn.text = "Fertig"
 	close_btn.custom_minimum_size = Vector2(0, 96)
 	close_btn.add_theme_font_size_override("font_size", 30)
 	close_btn.pressed.connect(func() -> void: _gar_panel.visible = false)
 	vb.add_child(close_btn)
+
+
+func _move_all(to_city: bool) -> void:
+	for uid in _gar_ids.duplicate():
+		garrison_move_requested.emit(String(uid), to_city, true)
 
 
 func _fill_garrison_rows() -> void:
@@ -1466,30 +1519,35 @@ func _fill_garrison_rows() -> void:
 		c.queue_free()
 	var city: Dictionary = _ctx.get("city", {})
 	var gar: Dictionary = city.get("garrison_army", {}) as Dictionary
-	var hero: Object = _ctx.get("hero", null)
 	var here: bool = bool(_ctx.get("hero_here", false))
-	_gar_title.text = "Garnison %s" % Garrison.summary(gar)
-	if not here:
-		var hint := Label.new()
-		hint.text = "Held ist nicht in der Stadt - Tauschen nicht möglich.\nRekruten wandern direkt in die Garnison."
-		hint.add_theme_font_size_override("font_size", 26)
-		_gar_rows.add_child(hint)
+	var hero: Object = _ctx.get("hero", null) if here else null
+	var who: String = String(_ctx.get("hero_name", "Held"))
+	_gar_title.text = _gar_note if _gar_note != "" else \
+		("%s und Stadtwache" % who if here else "Stadtwache")
 	# Alle Einheiten, die auf einer der beiden Seiten vorkommen.
-	var ids: Array = []
+	_gar_ids = []
+	var hero_n: int = 0
+	var city_n: int = 0
 	for uid in UnitType.all_ids():
 		var in_hero: int = int((hero.army as Dictionary).get(uid, 0)) if hero != null else 0
-		if in_hero > 0 or int(gar.get(uid, 0)) > 0:
-			ids.append(String(uid))
-	if ids.is_empty():
-		var empty := Label.new()
-		empty.text = "Keine Einheiten vorhanden."
-		empty.add_theme_font_size_override("font_size", 26)
-		_gar_rows.add_child(empty)
+		var in_city: int = int(gar.get(uid, 0))
+		hero_n += in_hero
+		city_n += in_city
+		if in_hero > 0 or in_city > 0:
+			_gar_ids.append(String(uid))
+	_gar_head.visible = here and not _gar_ids.is_empty()
+	(_gar_all[false] as Button).disabled = city_n == 0
+	(_gar_all[true] as Button).disabled = hero_n == 0
+	if not here:
+		_gar_hint("Kein Held in dieser Stadt. Neue Truppen bleiben hier als Wache,"
+			+ " bis ein Held sie abholt.")
+	if _gar_ids.is_empty():
+		_gar_hint("Keine Truppen vorhanden.")
 		return
-	for uid in ids:
+	for uid in _gar_ids:
 		var u: String = String(uid)
 		var in_hero2: int = int((hero.army as Dictionary).get(u, 0)) if hero != null else 0
-		var in_city: int = int(gar.get(u, 0))
+		var in_city2: int = int(gar.get(u, 0))
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		_gar_rows.add_child(row)
@@ -1499,17 +1557,26 @@ func _fill_garrison_rows() -> void:
 			row.add_child(icon2)
 
 		var lbl := Label.new()
-		lbl.text = "%s  Held %d / Stadt %d" % [UnitType.name_of(u), in_hero2, in_city]
-		lbl.custom_minimum_size = Vector2(380, 0)
-		lbl.add_theme_font_size_override("font_size", 24)
+		lbl.text = "%s\n%s" % [UnitType.name_of(u),
+			"Held %d   Stadt %d" % [in_hero2, in_city2] if here else "Stadt %d" % in_city2]
+		lbl.add_theme_font_size_override("font_size", 26)
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(lbl)
 
 		if here:
-			_add_move_button(row, "-> Stadt", u, true, false, in_hero2 > 0)
-			_add_move_button(row, "alle >>", u, true, true, in_hero2 > 0)
-			_add_move_button(row, "-> Held", u, false, false, in_city > 0)
-			_add_move_button(row, "<< alle", u, false, true, in_city > 0)
+			_add_move_button(row, "1", u, false, false, in_city2 > 0)
+			_add_move_button(row, "alle", u, false, true, in_city2 > 0)
+			_add_move_button(row, "1", u, true, false, in_hero2 > 0)
+			_add_move_button(row, "alle", u, true, true, in_hero2 > 0)
+
+
+func _gar_hint(text: String) -> void:
+	var l := Label.new()
+	l.text = text
+	l.custom_minimum_size = Vector2(900, 0)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.add_theme_font_size_override("font_size", 28)
+	_gar_rows.add_child(l)
 
 
 func _add_move_button(row: HBoxContainer, text: String, uid: String,
@@ -1517,8 +1584,8 @@ func _add_move_button(row: HBoxContainer, text: String, uid: String,
 	var b := Button.new()
 	b.text = text
 	b.disabled = not enabled
-	b.custom_minimum_size = Vector2(150, 76)
-	b.add_theme_font_size_override("font_size", 22)
+	b.custom_minimum_size = Vector2(GAR_BTN_W, 84)
+	b.add_theme_font_size_override("font_size", 28)
 	b.pressed.connect(func() -> void: garrison_move_requested.emit(uid, to_city, all))
 	row.add_child(b)
 

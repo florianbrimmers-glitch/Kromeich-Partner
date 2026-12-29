@@ -94,6 +94,7 @@ const SCATTER := {
 
 # Die Dinge auf der Karte.
 const CITY_MODEL := "b_%s_zitadelle"
+const CITY_FRONT := 0.62
 const CITY_SIZE := 1.15          # Breite der Stadt in Kacheln
 const HERO_MODEL := "men_cavalier"
 const FIGURE_SIZE := 0.80        # Raumdiagonale von Held und Monster
@@ -482,7 +483,8 @@ func refresh(ctx: Dictionary) -> void:
 # oder Scheibe (Monster: Bedrohung) darunter.
 func _place_things(ctx: Dictionary, fog: Array, w: int, per_model: Dictionary) -> void:
 	var add := func(model: String, cell: Vector2i, size: float, mark: String,
-			mark_col: Color, mark_scale: float = 1.0, rot: float = REST_ROT) -> void:
+			mark_col: Color, mark_scale: float = 1.0, rot: float = REST_ROT,
+			front: bool = false) -> void:
 		var i: int = cell.y * w + cell.x
 		if i < 0 or i >= _tiles.size() or not _meshes.has(model):
 			return
@@ -490,6 +492,10 @@ func _place_things(ctx: Dictionary, fog: Array, w: int, per_model: Dictionary) -
 		if f == 0:
 			return
 		var pos := Vector3(float(cell.x), ground_height(cell.x, cell.y), float(cell.y))
+		# Ein Held in der Stadt steht VOR dem Tor, sonst steckt er unsichtbar
+		# in den Mauern (It. 95).
+		if front:
+			pos.z += CITY_FRONT
 		var dim: Color = Color.WHITE if f == 2 else FOG_DIM
 		var sc: float = model_scale(model, size)
 		if not per_model.has(model):
@@ -534,11 +540,13 @@ func _place_things(ctx: Dictionary, fog: Array, w: int, per_model: Dictionary) -
 	for e in (ctx.get("enemies", []) as Array):
 		add.call(HERO_MODEL, Vector2i((e as Dictionary)["pos"]), FIGURE_SIZE,
 			RING_MODEL, (e as Dictionary).get("color", Color(0.9, 0.3, 0.3)) as Color, 1.0,
-			float((e as Dictionary).get("rot", REST_ROT)))
+			float((e as Dictionary).get("rot", REST_ROT)),
+			bool((e as Dictionary).get("front", false)))
 	for hh in (ctx.get("heroes", []) as Array):
 		add.call(HERO_MODEL, Vector2i((hh as Dictionary)["pos"]), FIGURE_SIZE,
 			RING_MODEL, (hh as Dictionary).get("color", Color.WHITE) as Color, 1.0,
-			float((hh as Dictionary).get("rot", REST_ROT)))
+			float((hh as Dictionary).get("rot", REST_ROT)),
+			bool((hh as Dictionary).get("front", false)))
 
 
 # Massstab eines Dings auf der Karte.

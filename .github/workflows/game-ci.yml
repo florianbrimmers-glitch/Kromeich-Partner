@@ -102,6 +102,11 @@ jobs:
           ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \
             --headless --path game/ --script tools/test_ai_moves.gd
 
+      - name: Helden-Oberflaeche (anwerben, waehlen, Truppen verteilen)
+        run: |
+          ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \
+            --headless --path game/ --script tools/test_heroes_ui.gd
+
       - name: Belagerungs-Tests (Mauer, Katapult, Turm)
         run: |
           ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \

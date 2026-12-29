@@ -334,8 +334,12 @@ func _test_hire() -> void:
 	_check(purse.get_amount("gold") == 100,
 		"Gold bezahlt (Rest %d)" % purse.get_amount("gold"))
 	var nh: Hero = heroes2[1] as Hero
-	_check(nh.position == Vector2i(cities[city_idx]["pos"]),
-		"er steht in der Stadt %s" % str(nh.position))
+	# In der Stadt steht noch der erste Held - der neue kommt vor das Tor
+	# (It. 95), sonst laegen beide unsichtbar uebereinander.
+	_check(nh.position != Vector2i(cities[city_idx]["pos"])
+		and _wm.call("_neighbours", nh.position, Vector2i(cities[city_idx]["pos"])),
+		"er steht sichtbar vor dem Tor %s" % str(nh.position))
+	_check(_wm.get("_hero") == nh, "und ist gleich ausgewaehlt")
 	_check(nh.total_count() == int(_wm.get("HERO_HIRE_UNITS")),
 		"mit %d Einheiten (sind %d)" % [int(_wm.get("HERO_HIRE_UNITS")), nh.total_count()])
 	# Startarmee in der Fraktion DER STADT - das macht den Moral-Mix zur
