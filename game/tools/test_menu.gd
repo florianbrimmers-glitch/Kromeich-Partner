@@ -31,6 +31,7 @@ func _init() -> void:
 	await _test_menu()
 	_test_manual_numbers()
 	await _test_help_panel()
+	await _test_difficulty()
 	await _test_worldmap_help()
 
 	var missing: Array = []
@@ -90,6 +91,57 @@ func _test_menu() -> void:
 	mc.queue_free()
 	await process_frame
 	_done.append("_test_menu")
+
+
+func _test_difficulty() -> void:
+	print("")
+	print("== Schwierigkeit (It. 97) ==")
+	var mc = (load("res://scenes/Main.tscn") as PackedScene).instantiate()
+	mc.size = Vector2(DEVICE_W, DEVICE_H)
+	root.add_child(mc)
+	await process_frame
+	mc._on_worldmap_pressed()
+	await process_frame
+	await process_frame
+	_check(mc._difficulty == 0, "Normal ist vorgewaehlt")
+	mc._difficulty_btns[1].pressed.emit()
+	_check(mc._difficulty == 1 and mc._difficulty_hint.text.contains("Hälfte"),
+		"Tipp auf Schwer waehlt und erklaert (%s)" % mc._difficulty_hint.text)
+	var room: Rect2 = mc._new_game_panel.get_global_rect()
+	var out: Array = []
+	for b in mc._new_game_panel.find_children("*", "Button", true, false):
+		if not room.encloses((b as Control).get_global_rect()):
+			out.append((b as Button).text)
+	_check(out.is_empty(), "alle Knoepfe liegen im Fenster (%s)" % str(out))
+	mc.queue_free()
+	await process_frame
+	# Wirkung und Spielstand.
+	var wm = (load("res://scenes/WorldMap.tscn") as PackedScene).instantiate()
+	wm.walk_step_sec = 0.0
+	root.add_child(wm)
+	await process_frame
+	var got: Array = []
+	for lv in range(3):
+		wm._difficulty = lv
+		wm._start(42, 1)
+		var e: Dictionary = wm._enemies[0]
+		e["treasury"] = e["hero"].wallet
+		e["hero"] = null
+		e["treasury"].set_amount("gold", 0)
+		wm._enemy_economy_for(0)
+		got.append(e["treasury"].get_amount("gold"))
+	_check(got[0] == WMS.CITY_INCOME and got[1] == got[0] * 3 / 2 and got[2] == got[0] * 2,
+		"Einkommen der Gegner je Stufe (%s)" % str(got))
+	wm._start(42, 1)
+	wm._difficulty = 1
+	var d: Dictionary = JSON.parse_string(JSON.stringify(wm._capture_state()))
+	wm._difficulty = 0
+	_check(wm._restore_state(d) and wm._difficulty == 1, "Stufe steht im Spielstand")
+	d.erase("difficulty")
+	_check(wm._restore_state(d) and wm._difficulty == 0, "alter Spielstand laedt als Normal")
+	wm.queue_free()
+	await process_frame
+	_done.append("_test_difficulty")
 
 
 func _test_manual_numbers() -> void:

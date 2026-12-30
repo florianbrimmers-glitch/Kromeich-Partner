@@ -50,6 +50,8 @@ static func sections(n: Dictionary) -> Array:
 		["Ziel des Spiels", "\n".join([
 			"Du gewinnst, wenn keine Gegner-Fraktion mehr eine Stadt",
 			"besitzt UND kein Gegner-Held mehr lebt.",
+			"Auf Schwer und Sehr schwer verdienen die Gegner mehr Gold,",
+			"sonst gelten für sie dieselben Regeln wie für dich.",
 			"Neutrale Städte und Minen musst du dafür nicht einnehmen.",
 		])],
 		["Bewegung", "\n".join([

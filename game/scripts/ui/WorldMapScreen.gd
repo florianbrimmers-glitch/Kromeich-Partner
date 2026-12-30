@@ -32,6 +32,7 @@ const Artifacts := preload("res://scripts/core/Artifacts.gd")
 # Abenteuer-Objekte, zweite Welle (It. 78): Katalog und reine Regeln.
 const MapObj := preload("res://scripts/core/MapObjects.gd")
 const MapLink := preload("res://scripts/core/MapLink.gd")
+const Difficulty := preload("res://scripts/core/Difficulty.gd")
 const Manual := preload("res://scripts/core/Manual.gd")
 const ManualPanel := preload("res://scripts/ui/ManualPanel.gd")
 # NUR fuer die Gitter-Zahlen der Anleitung.
@@ -640,6 +641,8 @@ var _ridges_enabled: bool = true
 var _pass_tiles: Dictionary = {}
 # Felder der Gebirgsriegel ohne die Paesse - bleiben immer zu (It. 96).
 var _ridge_cells: Dictionary = {}
+# Stufe aus core/Difficulty.gd; bleibt bei "Neue Karte" erhalten (It. 97).
+var _difficulty: int = 0
 # Dauerhafte Kampf-Anzeige zwischen TopBar und MapArea. Wird NIE von
 # Tap-Status ueberschrieben - bleibt stehen, bis ein neuer Kampf passiert.
 var _combat_label: Label
@@ -774,6 +777,7 @@ func _ready() -> void:
 	if sm != null and not (sm.pending_new_game as Dictionary).is_empty():
 		var ng: Dictionary = sm.pending_new_game
 		sm.pending_new_game = {}
+		_difficulty = Difficulty.clamped(int(ng.get("difficulty", 0)))
 		_start(int(ng.get("seed", _seed)), int(ng.get("faction", -1)))
 		return
 	_start(_seed)
@@ -4838,7 +4842,8 @@ func _show_victory_panel() -> void:
 		_victory_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.25))
 	var vb := _victory_panel.get_node_or_null("VB") as VBoxContainer
 	if vb != null:
-		(vb.get_node("Sub") as Label).text = "Alle Gegner besiegt"
+		(vb.get_node("Sub") as Label).text = "Alle Gegner besiegt\nSchwierigkeit: %s" \
+			% Difficulty.name_of(_difficulty)
 		var stats := vb.get_node_or_null("Stats") as Label
 		if stats != null:
 			stats.text = _hero_stats_text()
@@ -6965,7 +6970,8 @@ func _enemy_economy_for(idx: int) -> void:
 				e_mine_income += int(obj["gold"])
 			else:
 				purse.add(eres, int(obj["gold"]))
-	purse.add("gold", owned * CITY_INCOME + markt * INCOME_MARKT + e_mine_income)
+	purse.add("gold", Difficulty.ai_income(
+		owned * CITY_INCOME + markt * INCOME_MARKT + e_mine_income, _difficulty))
 	if eh == null:
 		eh = _ai_hire_hero(e)
 		if eh == null:
@@ -7750,7 +7756,8 @@ func _show_defeat_panel() -> void:
 		_victory_title.add_theme_color_override("font_color", Color(1.0, 0.4, 0.35))
 	var vb := _victory_panel.get_node_or_null("VB") as VBoxContainer
 	if vb != null:
-		(vb.get_node("Sub") as Label).text = "Du hast alles verloren"
+		(vb.get_node("Sub") as Label).text = "Du hast alles verloren\nSchwierigkeit: %s" \
+			% Difficulty.name_of(_difficulty)
 		var stats := vb.get_node_or_null("Stats") as Label
 		if stats != null:
 			stats.text = _hero_stats_text()
@@ -8171,6 +8178,7 @@ func _capture_state() -> Dictionary:
 		# Staedte und Helden ploetzlich im Gebirge.
 		"ridges": _ridges_enabled,
 		"keys": _keys.duplicate(),
+		"difficulty": _difficulty,
 	}
 
 
@@ -8188,6 +8196,7 @@ func _restore_state(d: Dictionary) -> bool:
 	# 2) Zustand ueberschreiben.
 	_turn_number = int(d.get("turn_number", 0))
 	_no_city_since = int(d.get("no_city_since", -1))
+	_difficulty = Difficulty.clamped(int(d.get("difficulty", 0)))
 	_player_faction = int(d.get("player_faction", 1))
 	_heroes.clear()
 	for hd in (d["heroes"] as Array):

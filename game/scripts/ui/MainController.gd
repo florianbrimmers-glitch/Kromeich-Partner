@@ -14,6 +14,7 @@ extends Control
 
 const SaveLib := preload("res://scripts/core/SaveManager.gd")
 const Manual := preload("res://scripts/core/Manual.gd")
+const Difficulty := preload("res://scripts/core/Difficulty.gd")
 const ManualPanel := preload("res://scripts/ui/ManualPanel.gd")
 # NUR fuer die Zahlen der Anleitung: sie muessen aus den Konstanten
 # kommen, die sie im Spiel bestimmen, sonst luegt die Anleitung nach der
@@ -41,6 +42,9 @@ const SUBTITLE := "Vier Fraktionen, eine Landkarte, ein Heer"
 
 var _new_game_panel: Panel
 var _seed_edit: LineEdit
+var _difficulty: int = 0
+var _difficulty_btns: Array = []
+var _difficulty_hint: Label
 var _help_panel: Panel
 
 func _ready() -> void:
@@ -116,9 +120,9 @@ func _build_new_game_panel() -> void:
 	panel.anchor_right = 0.5
 	panel.anchor_bottom = 0.5
 	panel.offset_left = -420
-	panel.offset_top = -560
+	panel.offset_top = -690
 	panel.offset_right = 420
-	panel.offset_bottom = 560
+	panel.offset_bottom = 690
 	add_child(panel)
 	_new_game_panel = panel
 
@@ -144,8 +148,31 @@ func _build_new_game_panel() -> void:
 	title.add_theme_font_size_override("font_size", 44)
 	vb.add_child(title)
 
+	# Schwierigkeit VOR der Fraktion: der Tipp auf die Fraktion startet.
+	var dlabel := Label.new()
+	dlabel.text = "Schwierigkeit:"
+	dlabel.add_theme_font_size_override("font_size", 30)
+	vb.add_child(dlabel)
+	var drow := HBoxContainer.new()
+	drow.add_theme_constant_override("separation", 12)
+	vb.add_child(drow)
+	_difficulty_btns = []
+	for lv in range(Difficulty.LEVELS.size()):
+		var dbtn := Button.new()
+		dbtn.text = Difficulty.name_of(lv)
+		dbtn.custom_minimum_size = Vector2(0, 100)
+		dbtn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		dbtn.add_theme_font_size_override("font_size", 30)
+		dbtn.pressed.connect(_on_difficulty_chosen.bind(lv))
+		drow.add_child(dbtn)
+		_difficulty_btns.append(dbtn)
+	_difficulty_hint = Label.new()
+	_difficulty_hint.add_theme_font_size_override("font_size", 28)
+	vb.add_child(_difficulty_hint)
+	_on_difficulty_chosen(_difficulty)
+
 	var flabel := Label.new()
-	flabel.text = "Fraktion wählen:"
+	flabel.text = "Fraktion wählen und starten:"
 	flabel.add_theme_font_size_override("font_size", 30)
 	vb.add_child(flabel)
 
@@ -183,6 +210,18 @@ func _build_new_game_panel() -> void:
 	vb.add_child(close_btn)
 
 
+func _on_difficulty_chosen(level: int) -> void:
+	_difficulty = Difficulty.clamped(level)
+	_difficulty_hint.text = Difficulty.hint_of(_difficulty)
+	for i in range(_difficulty_btns.size()):
+		var on: bool = i == _difficulty
+		var box := StyleBoxFlat.new()
+		box.bg_color = Color(0.72, 0.53, 0.16) if on else Color(0.16, 0.18, 0.23)
+		box.set_corner_radius_all(8)
+		for st in ["normal", "hover", "pressed", "focus"]:
+			(_difficulty_btns[i] as Button).add_theme_stylebox_override(st, box)
+
+
 func _on_faction_chosen(fid: int) -> void:
 	var seed_val: int = 0
 	var txt: String = _seed_edit.text.strip_edges() if _seed_edit != null else ""
@@ -195,6 +234,7 @@ func _on_faction_chosen(fid: int) -> void:
 			seed_val = 42
 	var sm := get_node_or_null(^"/root/SaveManager")
 	if sm != null:
-		sm.pending_new_game = {"seed": seed_val, "faction": fid}
+		sm.pending_new_game = {"seed": seed_val, "faction": fid,
+			"difficulty": _difficulty}
 	get_tree().change_scene_to_file("res://scenes/WorldMap.tscn")
 
