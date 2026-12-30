@@ -112,6 +112,11 @@ jobs:
           ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \
             --headless --path game/ --script tools/test_fairness.gd
 
+      - name: Gegner spielen klug (Ziele, Zauber, Erfahrung, Verluste)
+        run: |
+          ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \
+            --headless --path game/ --script tools/test_ai_plays.gd
+
       - name: Belagerungs-Tests (Mauer, Katapult, Turm)
         run: |
           ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \

@@ -34,6 +34,30 @@ const Fx := preload("res://scripts/core/StatusFx.gd")
 static func damage(attacker: Dictionary, defender: Dictionary,
 		melee_penalty: bool, att_bonus: int, def_bonus: int,
 		rng: RandomNumberGenerator, opts: Dictionary = {}) -> int:
+	var ut: Dictionary = UnitType.get_type(String(attacker["type"]))
+	# Der Wurf passiert IMMER, auch wenn ein Segen ihn ueberschreibt, damit
+	# die RNG-Folge gleich lang bleibt - sonst haetten Segen und Nicht-Segen
+	# unterschiedliche Zufallsketten und der Balance-Simulator waere nicht
+	# mehr vergleichbar.
+	var roll: int = rng.randi_range(int(ut.get("dmg_min", 1)), int(ut.get("dmg_max", 3)))
+	return int(max(1.0, _damage_for(float(roll), attacker, defender,
+		melee_penalty, att_bonus, def_bonus, opts)))
+
+
+# Der Schaden, der im Mittel herauskommt - ohne zu wuerfeln. Damit rechnet
+# die Kampf-KI (BattleAI) mit denselben Regeln wie der echte Schlag.
+static func expected(attacker: Dictionary, defender: Dictionary,
+		melee_penalty: bool, att_bonus: int, def_bonus: int,
+		opts: Dictionary = {}) -> float:
+	var ut: Dictionary = UnitType.get_type(String(attacker["type"]))
+	var mid: float = 0.5 * float(int(ut.get("dmg_min", 1)) + int(ut.get("dmg_max", 3)))
+	return maxf(1.0, _damage_for(mid, attacker, defender, melee_penalty,
+		att_bonus, def_bonus, opts))
+
+
+static func _damage_for(roll: float, attacker: Dictionary, defender: Dictionary,
+		melee_penalty: bool, att_bonus: int, def_bonus: int,
+		opts: Dictionary) -> float:
 	var uid: String = String(attacker["type"])
 	var ut: Dictionary = UnitType.get_type(uid)
 	# Status-Effekte (M6b Teil 2) sitzen im Stack selbst - Krankheit
@@ -43,20 +67,16 @@ static func damage(attacker: Dictionary, defender: Dictionary,
 	var dut: Dictionary = UnitType.get_type(did)
 	var def_val: int = Abil.def_after_ignore(uid,
 		int(dut.get("def", 4)) + def_bonus + Fx.def_mod(defender))
-	# Segen (M8 Teil 2) verschiebt den Wurf auf den Hoechstwert. Der Wurf
-	# passiert TROTZDEM, damit die RNG-Folge gleich lang bleibt - sonst
-	# haetten Segen und Nicht-Segen unterschiedliche Zufallsketten und der
-	# Balance-Simulator waere nicht mehr vergleichbar.
+	# Segen (M8 Teil 2) verschiebt den Wurf auf den Hoechstwert.
 	var dmin: int = int(ut.get("dmg_min", 1))
 	var dmax: int = int(ut.get("dmg_max", 3))
-	var roll: int = rng.randi_range(dmin, dmax)
 	var bias: int = Fx.damage_bias(attacker)
-	var base: int = roll
+	var base: float = roll
 	if bias > 0:
-		base = dmax
+		base = float(dmax)
 	elif bias < 0:
-		base = dmin
-	var total: float = float(base * int(attacker["count"]))
+		base = float(dmin)
+	var total: float = base * float(int(attacker["count"]))
 	var diff: int = att - def_val
 	var mod: float = 1.0 + clampf(float(diff) * 0.05, -0.7, 1.5)
 	var bonus_pct: int = Abil.melee_bonus_pct(uid, did, int(opts.get("tiles_moved", 0)))
@@ -75,7 +95,7 @@ static func damage(attacker: Dictionary, defender: Dictionary,
 			mod *= 0.75
 		else:
 			mod *= 0.5
-	return int(max(1.0, total * mod))
+	return total * mod
 
 
 # HP-Pool-Logik: Damage frisst zuerst die top_hp der vordersten Einheit,

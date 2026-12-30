@@ -50,8 +50,6 @@ static func sections(n: Dictionary) -> Array:
 		["Ziel des Spiels", "\n".join([
 			"Du gewinnst, wenn keine Gegner-Fraktion mehr eine Stadt",
 			"besitzt UND kein Gegner-Held mehr lebt.",
-			"Auf Schwer und Sehr schwer verdienen die Gegner mehr Gold,",
-			"sonst gelten für sie dieselben Regeln wie für dich.",
 			"Neutrale Städte und Minen musst du dafür nicht einnehmen.",
 		])],
 		["Bewegung", "\n".join([
@@ -122,7 +120,10 @@ static func sections(n: Dictionary) -> Array:
 			"Fällt dein letzter Held, zieht er sich mit kleiner Truppe in",
 			"die nächste eigene Stadt zurück. Verloren ist erst, wenn",
 			"dabei keine Stadt mehr bleibt.",
-			"In der ersten Woche greift dich die KI nicht an.",
+			"In der ersten Woche greift dich kein Gegner an - außer du",
+			"greifst ihn zuerst an, dann schlägt er zurück.",
+			"Gegnerische Helden sammeln Erfahrung, lernen Fähigkeiten",
+			"und zaubern wie du. Tippe sie an, um ihre Werte zu sehen.",
 			"Verlierst du alle Städte, läuft eine Frist von %s Tagen -" % _v(n, "grace_days"),
 			"erobere in der Zeit eine Stadt, geht es weiter.",
 		])],

@@ -546,6 +546,10 @@ func _test_day_ends_after_defeat() -> void:
 	wm._hero.position = _side_facing(wm, wm._enemies[0]["hero"].position)
 	var eh = wm._enemies[0]["hero"]
 	eh.army = {eh.army.keys()[0]: 5000}
+	# Die Stadt haelt, sonst nimmt er zuerst sie (It. 98).
+	for c in wm._cities:
+		if int(c["owner"]) == int(wm.OWNER_HERO):
+			c["garrison_army"] = {"men_angel": 5000}
 	wm._enemies[0]["fog"].fill(2)
 	wm.walk_step_sec = 0.0
 	wm._on_end_turn()

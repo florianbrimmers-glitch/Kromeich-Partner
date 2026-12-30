@@ -303,7 +303,12 @@ func _play(seed_value: int, in_3d: bool = false) -> void:
 			fog0, fog1, own0, _own_cities(wm), (wm.get("_heroes") as Array).size()])
 	# Pro Seed nur das, was IMMER gelten muss: die Wirtschaft laeuft und
 	# die Karte wird aufgedeckt. Beides haengt nicht am Kampfglueck.
-	_check(gold1 > gold0, "Gold ist gewachsen (%d -> %d)" % [gold0, gold1])
+	# Vermoegen statt Kasse (It. 98): wer sein Gold in Truppen steckt, steht mit
+	# leerer Kasse und sieben Staedten da - und hat gewonnen.
+	var wealth: int = gold1
+	for wh in wm.get("_heroes"):
+		wealth += int(wm._threat_gold(wh.army))
+	_check(wealth > gold0, "Gold samt Truppen ist gewachsen (%d -> %d)" % [gold0, wealth])
 	_check(fog1 > fog0, "Karte wurde erkundet (%d -> %d Felder)" % [fog0, fog1])
 	# "es wurde gekaempft" steht in den Summen, NICHT hier: weicht der
 	# Test-Spieler ueberlegenen KI-Helden aus, kann ein einzelner Seed
@@ -428,6 +433,13 @@ func _manage_city(wm) -> void:
 
 
 
+# Kampfkraft eines Gegner-Helden, samt Stadtwache, wenn er zu Hause steht.
+func _foe_power(wm, e) -> int:
+	var ci: int = wm._city_at(e.hero.position)
+	return wm._hero_power(e.hero, int(e.owner_id)) \
+		+ (0 if ci < 0 else wm._threat_gold(wm._cities[ci].get("garrison_army", {})))
+
+
 # EINE Aktion des Helden, wie ein flotter Mensch sie waehlt (It. 96): Staedte
 # und Gegner zuerst, Minen und Schaetze am Weg, Kaempfe ab 1,3-fachem
 # Vorsprung. Der Vorgaenger lief EIN Ziel am Tag an; gegen Gegner, die ihren
@@ -445,7 +457,7 @@ func _hero_acts(wm, sd, t) -> void:
 			worth = mini(worth, wm._purse.get_amount("gold")) + (wm._threat_gold(c.get("garrison_army", {})) if wm._active_hero == 0 else 0)
 			if worth > maxi(1200, eff / 3): c_list.append([c.pos, 30, 0])
 	for e in wm._enemies:
-		if e.hero != null and wm._fog_get(wm._fog_player, e.hero.position) == 2: c_list.append([e.hero.position, 70, wm._threat_gold(e.hero.army)])
+		if e.hero != null and wm._fog_get(wm._fog_player, e.hero.position) == 2: c_list.append([e.hero.position, 70, _foe_power(wm, e)])
 	for o in wm._objects:
 		var k = int(o.kind)
 		if k == wm.OBJECT_MINE:

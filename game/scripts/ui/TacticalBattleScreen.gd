@@ -9,6 +9,7 @@ signal battle_finished(result: Dictionary)
 # referenziert, nicht den globalen Klassen-Cache.
 const Obstacles := preload("res://scripts/core/BattleObstacles.gd")
 # Kampf-Faehigkeiten (M6b) - gleiche preload-Begruendung wie oben.
+const BattleAI := preload("res://scripts/core/BattleAI.gd")
 const Abil := preload("res://scripts/core/Abilities.gd")
 # Status-Effekte mit Dauer (M6b Teil 2).
 const Fx := preload("res://scripts/core/StatusFx.gd")
@@ -140,6 +141,18 @@ var _round: int = 1
 # Zusammenstellung, Glueck von aussen (Kapellen, siehe WorldMapScreen).
 var _p_morale: int = 0
 var _e_morale: int = 0
+# Werte des gegnerischen HELDEN (It. 98). Bis dahin fuehrte er seine Armee als
+# Statist an: keine Werte, keine Fertigkeiten, keine Zauber. 0 bei Monstern,
+# Wachen und Garnisonen ohne Held.
+var _e_att: int = 0
+var _e_def: int = 0
+var _e_archery_pct: int = 0
+var _e_offense_pct: int = 0
+var _e_armorer_pct: int = 0
+var _e_mana: int = 0
+var _e_power: int = 0
+var _e_spells: Array = []
+var _e_casts_left: int = 0
 var _p_luck: int = 0
 var _e_luck: int = 0
 # Ergebnis des letzten Glueckswurfs fuer das Kampf-Log.
@@ -207,6 +220,15 @@ func set_battle(ctx: Dictionary) -> void:
 	_p_archery_pct = int(ctx.get("player_archery_pct", 0))
 	_p_offense_pct = int(ctx.get("player_offense_pct", 0))
 	_p_armorer_pct = int(ctx.get("player_armorer_pct", 0))
+	_e_att = int(ctx.get("enemy_att", 0))
+	_e_def = int(ctx.get("enemy_def", 0))
+	_e_archery_pct = int(ctx.get("enemy_archery_pct", 0))
+	_e_offense_pct = int(ctx.get("enemy_offense_pct", 0))
+	_e_armorer_pct = int(ctx.get("enemy_armorer_pct", 0))
+	_e_mana = int(ctx.get("enemy_mana", 0))
+	_e_power = int(ctx.get("enemy_spell_power", 0))
+	_e_spells = (ctx.get("enemy_spells", []) as Array).duplicate()
+	_e_casts_left = Spl.CASTS_PER_ROUND
 	_p_mana = int(ctx.get("player_mana", 0))
 	_p_power = int(ctx.get("player_spell_power", 0))
 	_p_spells = (ctx.get("player_spells", []) as Array).duplicate()
@@ -255,7 +277,8 @@ func set_battle(ctx: Dictionary) -> void:
 	# sonst koennte der Skill den +-3-Rahmen sprengen.
 	_p_morale = clampi(Mor.morale_for(_p_stacks)
 		+ int(ctx.get("player_morale_bonus", 0)), -3, 3)
-	_e_morale = Mor.morale_for(_e_stacks)
+	_e_morale = clampi(Mor.morale_for(_e_stacks)
+		+ int(ctx.get("enemy_morale_bonus", 0)), -3, 3)
 	_p_luck = int(ctx.get("player_luck", 0))
 	_e_luck = int(ctx.get("enemy_luck", 0))
 	_last_luck = 1.0
@@ -632,8 +655,9 @@ func _next_round() -> void:
 	if _finished:
 		return
 	_round += 1
-	# Neue Runde, neuer Zauber (HoMM3-Regel).
+	# Neue Runde, neuer Zauber (HoMM3-Regel) - fuer beide Helden.
 	_casts_left = Spl.CASTS_PER_ROUND
+	_e_casts_left = Spl.CASTS_PER_ROUND
 	_pending_spell = ""
 	_refresh_spell_button()
 	for s in _p_stacks + _e_stacks:
@@ -1527,27 +1551,21 @@ func _on_spell_chosen(spell_id: String) -> void:
 
 
 # Zauber, die die ganze eigene Seite treffen (Gebet).
-func _cast_no_target(spell_id: String) -> void:
-	var cost: int = Spl.cost_of(spell_id)
-	if cost > _p_mana or _casts_left <= 0:
-		_set_action("Nicht genug Mana.")
-		return
+func _cast_no_target(spell_id: String, side: int = 0) -> void:
 	var st: Dictionary = Spl.status_of(spell_id)
-	if st.is_empty():
+	if st.is_empty() or not _pay_spell(spell_id, side):
 		return
-	_p_mana -= cost
-	_casts_left -= 1
 	Sound.play("spell_cast")
 	var hit: int = 0
-	for s in _p_stacks:
+	for s in (_p_stacks if side == 0 else _e_stacks):
 		if int(s["count"]) <= 0:
 			continue
 		Fx.add(s, String(st["status"]), int(st["rounds"]))
 		Vfx.popup(_fx, Vector2i(s["pos"]), Spl.display_name(spell_id),
 			Color(0.75, 0.70, 1.0))
 		hit += 1
-	_set_action("%s auf %d Stack(s), %d Rd.  [Mana %d]" % [
-		Spl.display_name(spell_id), hit, int(st["rounds"]), _p_mana])
+	_set_action("%s%s auf %d Stapel, %d Runden%s" % [_caster(side),
+		Spl.display_name(spell_id), hit, int(st["rounds"]), _mana_note(side)])
 	_refresh_spell_button()
 	_refresh()
 
@@ -1580,13 +1598,53 @@ func _try_cast_on(cell: Vector2i) -> bool:
 	return true
 
 
-func _cast(spell_id: String, target: Dictionary) -> void:
+# Mana und Zauber dieser Runde abziehen - EIN Ort fuer beide Helden.
+func _pay_spell(spell_id: String, side: int) -> bool:
 	var cost: int = Spl.cost_of(spell_id)
-	if cost > _p_mana or _casts_left <= 0:
-		_set_action("Nicht genug Mana.")
+	if cost > (_p_mana if side == 0 else _e_mana) \
+			or (_casts_left if side == 0 else _e_casts_left) <= 0:
+		if side == 0:
+			_set_action("Nicht genug Mana.")
+		return false
+	if side == 0:
+		_p_mana -= cost
+		_casts_left -= 1
+	else:
+		_e_mana -= cost
+		_e_casts_left -= 1
+	return true
+
+
+func _caster(side: int) -> String:
+	return "" if side == 0 else "Gegnerischer Held zaubert: "
+
+
+func _mana_note(side: int) -> String:
+	return "  [Mana %d]" % _p_mana if side == 0 else ""
+
+
+# Der gegnerische Held zaubert einmal je Runde, bevor sein erster Stapel
+# zieht (It. 98) - mit denselben Zaubern und demselben Mana wie der Spieler.
+func _enemy_cast() -> void:
+	if _e_spells.is_empty() or _e_casts_left <= 0:
 		return
-	_p_mana -= cost
-	_casts_left -= 1
+	var can: Array = []
+	for sid in _e_spells:
+		if Spl.cost_of(String(sid)) <= _e_mana:
+			can.append(String(sid))
+	var pick: Dictionary = BattleAI.choose_spell(can, _e_power, _e_stacks, _p_stacks)
+	if pick.is_empty():
+		return
+	if Spl.needs_target(String(pick["spell"])):
+		_cast(String(pick["spell"]), pick["on"] as Dictionary, 1)
+	else:
+		_cast_no_target(String(pick["spell"]), 1)
+
+
+func _cast(spell_id: String, target: Dictionary, side: int = 0) -> void:
+	if not _pay_spell(spell_id, side):
+		return
+	var power: int = _p_power if side == 0 else _e_power
 	Sound.play("spell_cast")
 	var name: String = Spl.display_name(spell_id)
 	var msg: String = ""
@@ -1597,11 +1655,11 @@ func _cast(spell_id: String, target: Dictionary) -> void:
 		msg = "%s auf %s: %s für %d Runden" % [name,
 			UnitType.name_of(String(target["type"])),
 			Fx.label(String(st["status"])), int(st["rounds"])]
-	elif Spl.damage_of(spell_id, _p_power) > 0:
+	elif Spl.damage_of(spell_id, power) > 0:
 		# Feuerschutz halbiert Feuer-Zauber (It. 43). Der Faktor kommt aus
 		# StatusFx, damit die Zahl dort steht, wo alle Status-Zahlen stehen.
 		var fire: bool = Spl.is_fire(spell_id)
-		var dmg: int = int(round(float(Spl.damage_of(spell_id, _p_power))
+		var dmg: int = int(round(float(Spl.damage_of(spell_id, power))
 			* Fx.spell_taken_factor(target, fire)))
 		var killed: int = _apply_dmg(target, dmg)
 		Sound.play("spell_hit")
@@ -1612,10 +1670,9 @@ func _cast(spell_id: String, target: Dictionary) -> void:
 		if Spl.is_aoe(spell_id):
 			# Umfeld wie die Lich-Todeswolke: halber Schaden auf die
 			# Nachbarfelder derselben Seite.
-			var side: int = int(target["side"])
 			var splash: int = max(1, int(round(float(dmg) * Spl.AOE_FRACTION)))
 			var hit: int = 0
-			for s2 in (_e_stacks if side == 1 else _p_stacks):
+			for s2 in (_e_stacks if int(target["side"]) == 1 else _p_stacks):
 				if s2 == target or int(s2["count"]) <= 0:
 					continue
 				if _adj(Vector2i(s2["pos"]), Vector2i(target["pos"])):
@@ -1627,10 +1684,10 @@ func _cast(spell_id: String, target: Dictionary) -> void:
 					hit += 1
 			if hit > 0:
 				msg += "  (+%d Nachbar, je %d)" % [hit, splash]
-	elif Spl.revive_of(spell_id, _p_power) > 0:
+	elif Spl.revive_of(spell_id, power) > 0:
 		# Wiederbeleben darf `count` wieder anheben (allow_revive), Heilen
 		# nicht - das ist der ganze Unterschied zwischen den beiden.
-		var rev: int = Spl.revive_of(spell_id, _p_power)
+		var rev: int = Spl.revive_of(spell_id, power)
 		var c_before: int = int(target["count"])
 		CombatMath.heal(target, rev, true)
 		var back: int = int(target["count"]) - c_before
@@ -1639,7 +1696,7 @@ func _cast(spell_id: String, target: Dictionary) -> void:
 		msg = "%s auf %s: %d wiederbelebt" % [name,
 			UnitType.name_of(String(target["type"])), back]
 	else:
-		var heal: int = Spl.heal_of(spell_id, _p_power)
+		var heal: int = Spl.heal_of(spell_id, power)
 		if heal > 0:
 			var before: int = int(target["top_hp"])
 			CombatMath.heal(target, heal, false)
@@ -1648,7 +1705,7 @@ func _cast(spell_id: String, target: Dictionary) -> void:
 			Sound.play("heal")
 			msg = "%s auf %s: %d Trefferpunkte geheilt" % [name,
 				UnitType.name_of(String(target["type"])), gained]
-	_set_action("%s  [Mana %d]" % [msg, _p_mana])
+	_set_action(_caster(side) + msg + _mana_note(side))
 	_refresh_spell_button()
 	_refresh()
 	# Zaubern kostet KEINEN Zug - der aktive Stack darf danach noch
@@ -2253,132 +2310,43 @@ func _ai_turn() -> void:
 		_advance()
 		return
 
-	var best_target: Dictionary = {}
-	var best_threat := -1.0
-	# Ranged-Priority: Fernkaempfer sind gefaehrlich, weil sie hinter
-	# Schwert-Schilden frei schiessen. Die KI sucht sie erst gezielt;
-	# nur wenn keine Ranged-Ziele (mehr) leben, faellt sie auf den
-	# staerksten Nahkaempfer-Stack zurueck.
-	var has_ranged: bool = false
-	for ps in _p_stacks:
-		if int(ps["count"]) > 0 and _can_shoot(ps):
-			has_ranged = true
-			break
-	for ps in _p_stacks:
-		if int(ps["count"]) <= 0: continue
-		if has_ranged and not _can_shoot(ps):
-			continue
-		var th: float = float(int(ps["count"])) / float(max(1, int(estack["count"])))
-		if th > best_threat:
-			best_threat = th
-			best_target = ps
-	if best_target.is_empty():
-		_advance()
+	_enemy_cast()
+	if _finished:
 		return
-
 	var epos: Vector2i = Vector2i(estack["pos"])
-	var tpos: Vector2i = Vector2i(best_target["pos"])
 	var uid: String = String(estack["type"])
-
 	var atk_s: String = UnitType.name_of(uid)
-	var def_s: String = UnitType.name_of(String(best_target["type"]))
-	if _can_shoot(estack):
-		var mod: Dictionary = Obstacles.line_modifier(_obstacles, epos, tpos)
-		if not bool(mod["blocked"]):
-			var adjacent: bool = _adj(epos, tpos)
-			_fx_delay = Vfx.time_left_of(_fx, Vfx.MOVE) \
-				+ Vfx.shot(_fx, epos, tpos)
-			Sound.play("arrow_shot")
-			var volleys: int = Abil.attacks_per_turn(uid, true)
-			var dmg: int = 0
-			var killed: int = 0
-			var fired: int = 0
-			var extra: String = ""
-			for _v in range(volleys):
-				if int(best_target["count"]) <= 0 or int(estack["shots_left"]) <= 0:
-					break
-				var d1: int = _dmg(estack, best_target, adjacent, true)
-				if bool(mod["halve"]):
-					d1 = max(1, d1 / 2)
-				dmg += d1
-				killed += _apply_dmg(best_target, d1)
-				estack["shots_left"] = int(estack["shots_left"]) - 1
-				fired += 1
-				extra += _luck_suffix()
-				extra += _roll_status(uid, best_target)
-				extra += _apply_aoe(uid, best_target, d1)
-			var suffix: String = "  (halb: Baumstamm)" if bool(mod["halve"]) else ""
-			var shot_txt: String = "%d Schaden, %s" % [dmg, _fallen(killed)]
-			if fired > 1:
-				shot_txt = "%d Schüsse, %s" % [fired, shot_txt]
-			_set_action("Gegnerischer %s beschießt %s: %s%s%s"
-				% [atk_s, def_s, shot_txt, suffix, extra])
+	var spd: int = _reach_now(estack)
+	var dist_map := _bfs_for(epos, _others(epos), Abil.ignores_obstacles(uid))
+	var act: Dictionary = BattleAI.choose(estack, _p_stacks, dist_map,
+		spd, _round, _siege and _walls_standing(), _expected_hit,
+		_line_of_fire, _reach_now)
+	var foe: Dictionary = act.get("foe", {}) as Dictionary
+	match String(act["do"]):
+		"wait":
+			# Wie der Warten-Knopf des Spielers: spaeter in der Runde.
+			estack["waited"] = true
+			_set_action("Gegnerischer %s wartet und zieht später in der Runde." % atk_s)
 			_rebuild_order()
-			if _check_end(): return
-			_advance()
+			_wait_for_fx(_step)
 			return
-		# LOS blockiert (Stein) -> faellt durch auf Melee-Pathing unten.
-
-	var spd: int = _reach_of(UnitType.speed_of(uid) + Fx.spd_mod(estack))
-	# Verwurzelte KI-Stacks bleiben stehen und greifen nur Nachbarn an.
-	if Fx.blocks_move(estack):
-		spd = 0
-	# Hindernisliste: alle anderen lebenden Stacks blockieren Felder.
-	var blocked: Array = []
-	for s in _p_stacks:
-		if int(s["count"]) > 0:
-			blocked.append(Vector2i(s["pos"]))
-	for s in _e_stacks:
-		if int(s["count"]) > 0:
-			var pp2: Vector2i = Vector2i(s["pos"])
-			if pp2 != epos:
-				blocked.append(pp2)
-	var dist_map := _bfs_for(epos, blocked, Abil.ignores_obstacles(uid))
-
-	# Primaerziel zuerst pruefen, dann alle anderen lebenden Gegner als
-	# Opportunity-Targets: wenn das Primaerziel diese Runde nicht
-	# erreichbar ist, aber ein anderer Stack schon, wird der unterwegs
-	# angegriffen statt blind weiter zu marschieren.
-	var atk_target: Dictionary = {}
-	var atk_cell: Vector2i = Vector2i(-1, -1)
-	var primary_cell: Vector2i = _attack_cell_for(epos, tpos, dist_map, spd)
-	if primary_cell.x >= 0:
-		atk_target = best_target
-		atk_cell = primary_cell
-	else:
-		var best_count: int = -1
-		for ps in _p_stacks:
-			if int(ps["count"]) <= 0: continue
-			if ps == best_target: continue
-			var c: Vector2i = _attack_cell_for(epos, Vector2i(ps["pos"]), dist_map, spd)
-			if c.x < 0: continue
-			if int(ps["count"]) > best_count:
-				best_count = int(ps["count"])
-				atk_target = ps
-				atk_cell = c
-
-	if not atk_target.is_empty():
-		if atk_cell != epos:
-			# Anmarsch-Distanz merken (Jousting-Bonus).
-			estack["tiles_moved"] = int(dist_map.get(atk_cell, 0))
-			Vfx.moved(_fx, epos, atk_cell, String(estack["type"]), 1)
-			estack["pos"] = atk_cell
-			epos = atk_cell
-		var def_s2: String = UnitType.name_of(String(atk_target["type"]))
-		# Fernkaempfer mit blockierter Schusslinie oder leerem Koecher
-		# gleiten hier hinein und kassieren den korrekten Nahkampfabzug.
-		_set_action("Gegnerischer %s greift %s an: %s"
-			% [atk_s, def_s2, _melee_exchange(estack, atk_target)])
-	else:
-		# Niemand diese Runde erreichbar -> marschiere Richtung Primaerziel.
-		var best_step: Vector2i = _march_step(epos, best_target, spd, uid)
-		if best_step != epos:
-			estack["tiles_moved"] = int(dist_map.get(best_step, 0))
-			Vfx.moved(_fx, epos, best_step, String(estack["type"]), 1)
-			estack["pos"] = best_step
-			_set_action("Gegnerischer %s zieht weiter." % atk_s)
-		else:
-			_set_action("Gegnerischer %s wartet ab." % atk_s)
+		"shoot":
+			_ai_shoot(estack, foe)
+		"melee":
+			_ai_move(estack, Vector2i(act["cell"]), dist_map)
+			# Fernkaempfer mit leerem Koecher kassieren hier den korrekten
+			# Nahkampfabzug.
+			_set_action("Gegnerischer %s greift %s an: %s" % [atk_s,
+				UnitType.name_of(String(foe["type"])), _melee_exchange(estack, foe)])
+		"hold":
+			_set_action("Gegnerischer %s hält die Stellung." % atk_s)
+		_:
+			var to: Vector2i = act.get("cell", epos)
+			if String(act["do"]) == "march":
+				to = _march_step(epos, foe, spd, uid)
+			_ai_move(estack, to, dist_map)
+			_set_action(("Gegnerischer %s zieht weiter." if to != epos
+				else "Gegnerischer %s wartet ab.") % atk_s)
 
 	var acted_idx: int = _acting_idx()
 	_rebuild_order()
@@ -2389,6 +2357,80 @@ func _ai_turn() -> void:
 		_ai_turn()
 		return
 	_advance()
+
+
+func _ai_move(estack: Dictionary, to: Vector2i, dist_map: Dictionary) -> void:
+	var from: Vector2i = Vector2i(estack["pos"])
+	if to == from:
+		return
+	# Anmarsch-Distanz merken (Jousting-Bonus).
+	estack["tiles_moved"] = int(dist_map.get(to, 0))
+	Vfx.moved(_fx, from, to, String(estack["type"]), 1)
+	estack["pos"] = to
+
+
+func _ai_shoot(estack: Dictionary, target: Dictionary) -> void:
+	var uid: String = String(estack["type"])
+	var epos: Vector2i = Vector2i(estack["pos"])
+	var tpos: Vector2i = Vector2i(target["pos"])
+	var mod: Dictionary = _line_of_fire(epos, tpos)
+	var adjacent: bool = _adj(epos, tpos)
+	_fx_delay = Vfx.time_left_of(_fx, Vfx.MOVE) + Vfx.shot(_fx, epos, tpos)
+	Sound.play("arrow_shot")
+	var dmg: int = 0
+	var killed: int = 0
+	var fired: int = 0
+	var extra: String = ""
+	for _v in range(Abil.attacks_per_turn(uid, true)):
+		if int(target["count"]) <= 0 or int(estack["shots_left"]) <= 0:
+			break
+		var d1: int = _dmg(estack, target, adjacent, true)
+		if bool(mod["halve"]):
+			d1 = max(1, d1 / 2)
+		dmg += d1
+		killed += _apply_dmg(target, d1)
+		estack["shots_left"] = int(estack["shots_left"]) - 1
+		fired += 1
+		extra += _luck_suffix()
+		extra += _roll_status(uid, target)
+		extra += _apply_aoe(uid, target, d1)
+	_fx_delay = 0.0
+	var suffix: String = "  (halb: Baumstamm)" if bool(mod["halve"]) else ""
+	var shot_txt: String = "%d Schaden, %s" % [dmg, _fallen(killed)]
+	if fired > 1:
+		shot_txt = "%d Schüsse, %s" % [fired, shot_txt]
+	_set_action("Gegnerischer %s beschießt %s: %s%s%s" % [UnitType.name_of(uid),
+		UnitType.name_of(String(target["type"])), shot_txt, suffix, extra])
+
+
+# --- Regeln fuer BattleAI: dieselben, nach denen wirklich gekaempft wird ---
+
+func _line_of_fire(from: Vector2i, to: Vector2i) -> Dictionary:
+	return Obstacles.line_modifier(_obstacles, from, to)
+
+
+# Felder je Zug, mit Status (Eile, Verlangsamen, verwurzelt).
+func _reach_now(s: Dictionary) -> int:
+	if Fx.blocks_move(s):
+		return 0
+	return _reach_of(UnitType.speed_of(String(s["type"])) + Fx.spd_mod(s))
+
+
+# Alle Felder, auf denen ein ANDERER lebender Stapel steht.
+func _others(except: Vector2i) -> Array:
+	var out: Array = []
+	for s in _p_stacks + _e_stacks:
+		if int(s["count"]) > 0 and Vector2i(s["pos"]) != except:
+			out.append(Vector2i(s["pos"]))
+	return out
+
+
+func _expected_hit(attacker: Dictionary, defender: Dictionary, melee_penalty: bool,
+		shooting: bool, steps: int) -> float:
+	return CombatMath.expected(attacker, defender, melee_penalty,
+		_att_bonus_of(attacker), _def_bonus_of(defender),
+		{"tiles_moved": steps, "shooting": shooting}) \
+		* _skill_factor(attacker, defender, shooting)
 
 
 # Wohin zieht ein KI-Stack, der diese Runde niemanden erreicht? (It. 92)
@@ -2536,28 +2578,44 @@ func _attack_cell_for(from: Vector2i, target_pos: Vector2i, dist_map: Dictionary
 	return best
 
 
-func _dmg(attacker: Dictionary, defender: Dictionary, melee_penalty: bool,
-		shooting: bool = false) -> int:
-	var a_bonus: int = _p_att if int(attacker["side"]) == 0 else 0
-	var d_bonus: int = _p_def if int(defender["side"]) == 0 else 0
+func _att_bonus_of(attacker: Dictionary) -> int:
+	return _p_att if int(attacker["side"]) == 0 else _e_att
+
+
+func _def_bonus_of(defender: Dictionary) -> int:
+	var b: int = _p_def if int(defender["side"]) == 0 else _e_def
 	# Belagerung: die Stadt-Seite (1) steht hinter der Mauer und ist
 	# schwerer zu treffen, solange kein Segment gefallen ist.
 	if _siege and int(defender["side"]) == 1 and _walls_standing():
-		d_bonus += SIEGE_DEF_BONUS
+		b += SIEGE_DEF_BONUS
+	return b
+
+
+# Skill-Prozente (M7): Bogenkampf/Offensive auf den ausgeteilten,
+# Ruestungskunde auf den erlittenen Schaden. Seit It. 98 fuer BEIDE Seiten.
+func _skill_factor(attacker: Dictionary, defender: Dictionary, shooting: bool) -> float:
+	var mine: bool = int(attacker["side"]) == 0
+	var out_pct: int
+	if shooting:
+		out_pct = _p_archery_pct if mine else _e_archery_pct
+	else:
+		out_pct = _p_offense_pct if mine else _e_offense_pct
+	var arm: int = _p_armorer_pct if int(defender["side"]) == 0 else _e_armorer_pct
+	return (1.0 + float(out_pct) / 100.0) * (1.0 - float(arm) / 100.0)
+
+
+func _dmg(attacker: Dictionary, defender: Dictionary, melee_penalty: bool,
+		shooting: bool = false) -> int:
+	var a_bonus: int = _att_bonus_of(attacker)
+	var d_bonus: int = _def_bonus_of(defender)
 	# tiles_moved speist den Jousting-Bonus (Kavalier/Wolfsreiter).
 	var opts: Dictionary = {"tiles_moved": int(attacker.get("tiles_moved", 0)),
 		"shooting": shooting}
 	var dmg: int = CombatMath.damage(attacker, defender, melee_penalty, a_bonus, d_bonus, _rng, opts)
 	# Glueck wirkt auf den einzelnen Schlag (M6): Volltreffer x2, Pech x0.5.
-	# Skill-Prozente (M7): Bogenkampf/Offensive auf den ausgeteilten,
-	# Ruestungskunde auf den erlittenen Schaden - beide nur fuer die
-	# Spielerseite, der Held steht auf keiner anderen.
-	if int(attacker["side"]) == 0:
-		var out_pct: int = _p_archery_pct if shooting else _p_offense_pct
-		if out_pct != 0:
-			dmg = max(1, int(round(float(dmg) * (1.0 + float(out_pct) / 100.0))))
-	if int(defender["side"]) == 0 and _p_armorer_pct != 0:
-		dmg = max(1, int(round(float(dmg) * (1.0 - float(_p_armorer_pct) / 100.0))))
+	var skill: float = _skill_factor(attacker, defender, shooting)
+	if skill != 1.0:
+		dmg = max(1, int(round(float(dmg) * skill)))
 	var luck: int = _p_luck if int(attacker["side"]) == 0 else _e_luck
 	_last_luck = 1.0
 	if luck != 0:
@@ -2636,7 +2694,7 @@ func _check_end() -> bool:
 		"enemy_killed_hp": e_killed_hp,
 		# M8: verbrauchtes Mana muss zurueck, sonst waere der Held nach
 		# jedem Kampf wieder voll aufgeladen.
-		"mana_left": _p_mana,
+		"mana_left": _p_mana, "enemy_mana_left": _e_mana,
 		"player_remaining": _remaining_of(_p_stacks),
 		"enemy_remaining": _remaining_of(_e_stacks),
 	}
@@ -2692,7 +2750,7 @@ func _on_flee() -> void:
 	# der Karte stimmt.
 	_finished = true
 	battle_finished.emit({"outcome": "flee", "casualties": _own_casualties(),
-		"mana_left": _p_mana,
+		"mana_left": _p_mana, "enemy_mana_left": _e_mana,
 		"player_remaining": _remaining_of(_p_stacks),
 		"enemy_remaining": _remaining_of(_e_stacks)})
 
@@ -2705,7 +2763,7 @@ func _on_surrender() -> void:
 	if _finished or not _allow_surrender: return
 	_finished = true
 	battle_finished.emit({"outcome": "surrender", "casualties": _own_casualties(),
-		"mana_left": _p_mana,
+		"mana_left": _p_mana, "enemy_mana_left": _e_mana,
 		"surrender_cost": _surrender_cost,
 		"player_remaining": _remaining_of(_p_stacks),
 		"enemy_remaining": _remaining_of(_e_stacks)})
