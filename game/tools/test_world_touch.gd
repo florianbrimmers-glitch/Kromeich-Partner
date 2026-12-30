@@ -423,9 +423,7 @@ func _test_enemy_attack() -> void:
 	var h = wm._hero
 	var eh = wm._enemies[0]["hero"]
 	# Held weg von seiner Stadt, damit der Angriff IHM gilt.
-	for k in wm._costs.keys():
-		if wm._city_at(k) < 0 and int(wm._costs[k]) == Move.UNIT:
-			h.position = k
+	h.position = _side_facing(wm, eh.position)
 	wm._recompute_costs()
 	eh.army = {"goblin": 5000} if eh.army.is_empty() else {eh.army.keys()[0]: 5000}
 	wm._enemies[0]["fog"].fill(2)
@@ -525,6 +523,18 @@ func _test_enemy_pays_like_player() -> void:
 	_done.append("_test_enemy_pays_like_player")
 
 
+# Freies Feld neben der Stadt, auf der Seite des Gegners. Steht der Held
+# dahinter, nimmt der Gegner auf dem Weg zuerst die leere Stadt (It. 96).
+func _side_facing(wm, foe: Vector2i) -> Vector2i:
+	var from_foe: Dictionary = wm._dijkstra(foe, false)
+	var best: Vector2i = wm._hero.position
+	for k in wm._costs.keys():
+		if wm._city_at(k) < 0 and int(wm._costs[k]) <= Move.UNIT * 2 \
+				and (best == wm._hero.position or int(from_foe[k]) < int(from_foe[best])):
+			best = k
+	return best
+
+
 # Faellt der Held bei einem Angriff und das Spiel geht weiter, muss der Tag
 # trotzdem enden (It. 89).
 func _test_day_ends_after_defeat() -> void:
@@ -533,9 +543,7 @@ func _test_day_ends_after_defeat() -> void:
 	_stage_enemy(wm, true)
 	wm._objects.clear()
 	wm._turn_number = 60
-	for k in wm._costs.keys():
-		if wm._city_at(k) < 0 and int(wm._costs[k]) == Move.UNIT:
-			wm._hero.position = k
+	wm._hero.position = _side_facing(wm, wm._enemies[0]["hero"].position)
 	var eh = wm._enemies[0]["hero"]
 	eh.army = {eh.army.keys()[0]: 5000}
 	wm._enemies[0]["fog"].fill(2)

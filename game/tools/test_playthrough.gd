@@ -25,6 +25,8 @@ const MO := preload("res://scripts/core/MapObjects.gd")
 const DEBUG_BATTLES := false
 const MAX_TURNS := 40
 const MAX_BATTLE_STEPS := 400
+const MAX_ACTIONS := 12      # je Held und Tag
+const FIGHT_FROM := 1.3
 # Zwei Seeds fuer die CI (rund 5 s). Breiter pruefen von Hand: SEEDS auf
 # [1, 42, 777, 4711, 90210, 123456] und MAX_TURNS auf 60 - so wurden die
 # Fehler aus It. 38 und 39 gefunden.
@@ -84,8 +86,12 @@ var _xp_last: int = 0
 
 
 func _init() -> void:
-	for sd in SEEDS:
-		await _play(sd)
+	# Breiter pruefen von Hand: SEEDS=1,42,777 in der Umgebung.
+	var seeds: Array = SEEDS
+	if OS.get_environment("SEEDS") != "":
+		seeds = Array(OS.get_environment("SEEDS").split(","))
+	for sd in seeds:
+		await _play(int(sd))
 	# Der Vergleichswert ist der Durchgang MIT DEMSELBEN SEED, nicht der
 	# zuletzt gespielte. Der erste Anlauf verglich 4711 in 3D gegen 90210
 	# flach und war zurecht rot - der Test hat sich selbst widerlegt.
@@ -210,7 +216,7 @@ func _play(seed_value: int, in_3d: bool = false) -> void:
 	for t in range(MAX_TURNS):
 		if bool(wm.get("_game_won")) or bool(wm.get("_game_lost")):
 			break
-		# JEDER Held zieht, nicht immer derselbe: _move_and_fight arbeitet
+		# JEDER Held zieht, nicht immer derselbe: _hero_acts arbeitet
 		# am aktiven Helden, also wird ueber die Liste rotiert. Genau das
 		# deckt den Weg auf, den ein Spieler mit drei Helden geht - und
 		# _switch_hero ist der Pfad, der die Reichweite neu rechnet.
@@ -223,8 +229,21 @@ func _play(seed_value: int, in_3d: bool = false) -> void:
 			if hi >= (wm.get("_heroes") as Array).size():
 				break
 			wm.call("_switch_hero", hi)
-			_manage_city(wm)
-			await _move_and_fight(wm, seed_value, t)
+			for _k in range(MAX_ACTIONS):
+				if bool(wm._game_won) or bool(wm._game_lost) or hi >= wm._heroes.size():
+					break
+				_manage_city(wm)
+				if hi >= wm._heroes.size():
+					break
+				wm._switch_hero(hi)
+				var h: Hero = wm._hero
+				var mp0: int = h.mp
+				var pos0: Vector2i = h.position
+				await _hero_acts(wm, seed_value, t)
+				if wm._hero != h or (h.mp == mp0 and h.position == pos0):
+					break
+		if bool(wm.get("_game_won")) or bool(wm.get("_game_lost")):
+			break
 		wm.call("_on_end_turn")
 		await process_frame
 		# WICHTIG: auch NACH dem Tagesende nachsehen. Greift eine KI eine
@@ -409,145 +428,50 @@ func _manage_city(wm) -> void:
 
 
 
-# Naechstes sinnvolles Ziel antippen und einen entstehenden Kampf
-# ausspielen.
-func _move_and_fight(wm, seed_value: int, turn: int) -> void:
-	var hero = wm.get("_hero")
-	var costs: Dictionary = wm.get("_costs")
-	var target := Vector2i(-1, -1)
-	var best: int = 1 << 30
-	# Bestes Ziel AUSSERHALB der Tagesreichweite - fuer den Marsch (It. 45).
-	var far_goal := Vector2i(-1, -1)
-	var far_best: int = 1 << 30
-
-	# Ziele nach Vorliebe: Bonus-Objekt/Truhe/Mine, dann Monster, dann
-	# fremde Stadt. Immer das billigste erreichbare.
-	var candidates: Array = []
-	for obj in (wm.get("_objects") as Array):
-		# Was nichts mehr gibt, ist kein Ziel: verbrauchte Bonus-Objekte,
-		# eigene Minen, der Handelsposten (der Test-Spieler handelt nicht)
-		# und das Gefaengnis bei voller Heldenzahl. Seit It. 78 liegen 44
-		# Objekte auf der Karte, und ohne diesen Filter pendelte er
-		# zwischen zwei besuchten Gebaeuden hin und her.
-		var ok: int = int(obj["kind"])
-		if ok == int(wm.get("OBJECT_MINE")) \
-				and int(obj.get("owner", -1)) == int(wm.get("OWNER_HERO")):
-			continue
-		if ok >= int(wm.get("OBJECT_SHRINE_ATT")) and bool(wm.call("_bonus_spent", obj)):
-			continue
-		if ok == int(wm.get("OBJECT_TRADING_POST")):
-			continue
-		# Portale fuehren den Test-Spieler nur im Kreis, und Seherhuetten
-		# lohnen erst, wenn die Ware in der Kasse liegt (It. 80).
-		if ok == int(wm.get("OBJECT_PORTAL")):
-			continue
-		if ok == int(wm.get("OBJECT_SEER_HUT")) and not bool(obj.get("used", false)):
-			var qd: Dictionary = MO.seer_quest(int(obj.get("quest", 0)))
-			if not (wm.get("_purse") as Wallet).can_afford(qd["want"] as Dictionary):
-				continue
-		# Eigene Behausung (It. 79): der Test-Spieler wirbt dort nicht an.
-		if ok == int(wm.get("OBJECT_DWELLING")) and int(obj.get("guard", 0)) <= 0:
-			continue
-		if ok == int(wm.get("OBJECT_PRISON")) \
-				and (wm.get("_heroes") as Array).size() >= int(wm.get("MAX_HEROES")):
-			continue
-		candidates.append(obj["pos"])
-	for m in (wm.get("_monsters") as Array):
-		candidates.append(m["pos"])
-	# Fremde Staedte merken: sie gehen vor (siehe unten).
-	var foreign: Dictionary = {}
-	for c in (wm.get("_cities") as Array):
-		if int(c["owner"]) != int(wm.get("OWNER_HERO")):
-			candidates.append(c["pos"])
-			foreign[Vector2i(c["pos"])] = true
-	# HEIMWEG. Die eigene Stadt ist ein Ziel, wenn es dort etwas zu holen
-	# gibt: einen neuen Helden (M13b) ODER Rekruten (It. 45).
-	#
-	# Ohne den zweiten Grund lief der Test-Spieler nach dem dritten Helden
-	# nie wieder nach Hause. Der Langlauf hat gezeigt, was das anrichtet:
-	# nach 200 Zuegen sass er auf 428.679 Gold mit 35 Einheiten, waehrend
-	# der KI-Held - der jeden Zug in seiner Stadt einkauft - auf 1300
-	# Einheiten stand. Das sah nach einer kaputten KI aus und war in
-	# Wahrheit ein Test-Spieler, der sein Geld nicht ausgibt.
-	var purse_now: Wallet = wm.get("_purse")
-	var want_hero: bool = purse_now.can_afford(wm.get("HERO_HIRE_COST") as Dictionary) \
-		and (wm.get("_heroes") as Array).size() < int(wm.get("MAX_HEROES"))
-	for c2 in (wm.get("_cities") as Array):
-		if int(c2["owner"]) != int(wm.get("OWNER_HERO")):
-			continue
-		if want_hero or _has_affordable_recruit(wm, c2 as Dictionary):
-			candidates.append(c2["pos"])
-	# Kampfkraft wie in der Oberflaeche - in GOLD (It. 38). Der
-	# Test-Spieler geht KEINEN Kampf ein, den die Karte rot anzeigt:
-	# sonst prueft der Test nur, dass ein aussichtsloser Angriff verliert.
-	var eff: int = int(wm.call("_player_gold_power"))
-	# Nur Kaempfe, die die Karte GRUEN faerbt (mindestens doppelter
-	# Gold-Vorsprung, THREAT_SAFE_FACTOR). Gelb heisst "Sieg mit
-	# Verlusten" - mit einer Drei-Einheiten-Startarmee ist das ein
-	# Muenzwurf, und dann prueft der Test nur noch Glueck. Der Faktor
-	# kommt aus dem Screen, damit Test und Anzeige dieselbe Grenze haben.
-	var safe: float = float(wm.get("THREAT_SAFE_FACTOR"))
-	for p in candidates:
-		var pp: Vector2i = p
-		if pp == hero.position:
-			continue
-		if not costs.has(pp):
-			continue
-		# Auf einem Feld mit einem ANDEREN eigenen Helden wechselt ein Tap
-		# den aktiven Helden statt zu laufen (M13a) - der Zug waere
-		# verpufft. Solche Ziele also auslassen.
-		if int(wm.call("_hero_index_at", pp)) >= 0:
-			continue
-		var threat: int = _threat_at(wm, pp)
-		if threat > 0 and float(eff) < float(threat) * safe:
-			continue
-		# Und nicht in die Reichweite eines ueberlegenen KI-Helden laufen.
-		# Ohne diese Regel lief der Test-Spieler mit drei Einheiten in Zug
-		# 1 zur Gegnerstadt und wurde unterwegs gestellt - danach prueft
-		# der Test nur noch, dass ein aussichtsloser Kampf verloren geht.
-		if _ai_hero_danger(wm, pp, eff, safe):
-			continue
-		var cost: int = int(costs[pp])
-		# Eine fremde Stadt, die DIESEN Zug erreichbar ist, geht jedem
-		# Objekt vor - so spielt auch ein Mensch. Seit It. 78 liegen 44
-		# Objekte auf der Karte; der Test-Spieler klapperte sonst jedes
-		# Gebaeude am Weg ab, und die KI nahm ihm die Nachbarstadt weg.
-		var rank: int = cost - (1000 if foreign.has(pp) else 0)
-		if cost <= int(hero.mp) and rank < best:
-			best = rank
-			target = pp
-		# Auch UNERREICHBARE Ziele merken, das billigste zuerst (It. 45).
-		if cost < far_best:
-			far_best = cost
-			far_goal = pp
-	if target.x < 0:
-		# NICHTS in einem Zug erreichbar - dann in Richtung des besten
-		# Ziels marschieren, statt stehen zu bleiben.
-		#
-		# Das war die letzte Luecke des Test-Spielers: er nahm nur Ziele,
-		# die er DIESEN Zug erreicht (`cost <= hero.mp`). Auf der fertigen
-		# Karte liegen die letzten KI-Staedte weiter weg als eine
-		# Tagesreise - also passierte 160 Zuege lang nichts, und das sah
-		# nach einem kaputten Endspiel aus. In Wahrheit standen 75.800 Gold
-		# Armee gegen einen KI-Helden mit 6.295: gewinnbar, nur nie
-		# angegriffen.
-		if far_goal.x >= 0:
-			target = _step_towards(wm, costs, hero, far_goal, eff, safe)
-		if target.x < 0:
-			return
-
-	# DEN BILDPUNKT FRAGT DER TEST BEIM SCHIRM AN, er rechnet ihn nicht
-	# selbst. Vorher stand hier `origin + (feld + 0.5) * tile_size` - eine
-	# Kopie der 2D-Formel, die in der raeumlichen Ansicht auf das falsche
-	# Feld gezeigt haette. Dieselbe Falle wie die nachgebaute Nachbarschaft
-	# in It. 42; so laeuft derselbe Test in beiden Ansichten.
-	var pos: Vector2 = wm.call("_pixel_of_tile", target)
-	wm.call("_handle_tap", pos)
-	# Erster Tipp zeigt den Weg, zweiter laeuft (It. 90).
-	if wm.call("_plan_target") == target:
-		wm.call("_handle_tap", pos)
+# EINE Aktion des Helden, wie ein flotter Mensch sie waehlt (It. 96): Staedte
+# und Gegner zuerst, Minen und Schaetze am Weg, Kaempfe ab 1,3-fachem
+# Vorsprung. Der Vorgaenger lief EIN Ziel am Tag an; gegen Gegner, die ihren
+# ganzen Tag nutzen, verlor er - und er war so langsam, dass er nie zeigte, wie
+# leicht das Spiel fuer einen echten Spieler war.
+func _hero_acts(wm, sd, t) -> void:
+	var h = wm._hero; var costs = wm._costs; var eff = wm._player_gold_power()
+	var best = 1 << 30; var goal = Vector2i(-1, -1)
+	var c_list = []
+	for c in wm._cities:
+		if int(c.owner) != 0: c_list.append([c.pos, 80 if int(c.owner) > 0 else 50, wm._threat_gold(c.get("garrison_army", {}))])
+		elif c.pos != h.position:
+			var worth = 0
+			for u in c.pools: if wm._purse.can_afford(UnitType.cost_dict_of(String(u))): worth += int(c.pools[u]) * UnitType.cost_of(String(u))
+			worth = mini(worth, wm._purse.get_amount("gold")) + (wm._threat_gold(c.get("garrison_army", {})) if wm._active_hero == 0 else 0)
+			if worth > maxi(1200, eff / 3): c_list.append([c.pos, 30, 0])
+	for e in wm._enemies:
+		if e.hero != null and wm._fog_get(wm._fog_player, e.hero.position) == 2: c_list.append([e.hero.position, 70, wm._threat_gold(e.hero.army)])
+	for o in wm._objects:
+		var k = int(o.kind)
+		if k == wm.OBJECT_MINE:
+			if int(o.get("owner", -1)) != 0: c_list.append([o.pos, 25, _threat_at(wm, o.pos)])
+		elif k == wm.OBJECT_TREASURE or k == wm.OBJECT_PILE or MO.is_pickup(k): c_list.append([o.pos, 12, _threat_at(wm, o.pos)])
+	for m in wm._monsters: c_list.append([m.pos, 5, _threat_at(wm, m.pos)])
+	for c in c_list:
+		var p = c[0]
+		if p == h.position or not costs.has(p) or wm._hero_index_at(p) >= 0: continue
+		if wm._fog_get(wm._fog_player, p) == 0: continue
+		if c[2] > 0 and eff < c[2] * FIGHT_FROM: continue
+		var r = int(costs[p]) - c[1]
+		if r < best: best = r; goal = p
+	if goal.x < 0:
+		for p in costs:
+			if wm._fog_get(wm._fog_player, p) == 0 and int(costs[p]) < best: best = int(costs[p]); goal = p
+	if goal.x < 0: return
+	var tgt = goal
+	if int(costs[goal]) > h.mp: tgt = _step_towards(wm, costs, h, goal, eff, 1.0)
+	if tgt.x < 0 or tgt == h.position: return
+	var pos = wm._pixel_of_tile(tgt)
+	wm._handle_tap(pos)
+	if wm._plan_target() == tgt: wm._handle_tap(pos)
 	await process_frame
-	await _resolve_overlay(wm, seed_value, turn)
+	await _resolve_overlay(wm, sd, t)
+	for pnl in [wm._hero_panel, wm._xchg_panel, wm._art_panel]: if pnl != null: pnl.visible = false
 
 
 # Ein Tagesmarsch in Richtung `goal`: das erreichbare Feld, das dem Ziel am

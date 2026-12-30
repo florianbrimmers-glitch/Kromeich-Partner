@@ -31,6 +31,7 @@ const UnitArt := preload("res://scripts/core/UnitArt.gd")
 const Artifacts := preload("res://scripts/core/Artifacts.gd")
 # Abenteuer-Objekte, zweite Welle (It. 78): Katalog und reine Regeln.
 const MapObj := preload("res://scripts/core/MapObjects.gd")
+const MapLink := preload("res://scripts/core/MapLink.gd")
 const Manual := preload("res://scripts/core/Manual.gd")
 const ManualPanel := preload("res://scripts/ui/ManualPanel.gd")
 # NUR fuer die Gitter-Zahlen der Anleitung.
@@ -95,7 +96,9 @@ const MONTHS_PER_YEAR := 12
 # Startgold: Spieler und Gegner beginnen mit diesem Betrag, damit der
 # erste Zug nicht zwangslaeufig "Enter druecken und warten" ist - reicht
 # genau fuer eine Kaserne (500 G).
-const STARTING_GOLD := 500
+# Reicht am ersten Tag fuer den Markt (800) ODER die Kaserne (500), nicht fuer
+# beide - Wunsch des Nutzers (It. 96), gilt auch fuer die Gegner.
+const STARTING_GOLD := 1000
 const STARTING_UNIT_COUNT := 3
 
 # Monster
@@ -401,6 +404,20 @@ const AI_RESUPPLY_GOLD := 1000
 const CITY_ALARM_RADIUS := 10
 # Das billigste Gebaeude (Spaeher).
 const AI_CHEAPEST_BUILDING := 300
+# Stadtwache der KI (It. 96): je Stadt so viel Prozent vom Goldwert ihres
+# Helden. Sie kauft sie wie der Spieler aus der Ferne in die Garnison.
+const AI_GUARD_PCT := 25
+# So lange lassen die Gegner einander in Ruhe (It. 96). Vorher rieben sie
+# sich in der ersten Woche gegenseitig auf - an Tag 5 stand oft schon einer
+# von dreien ohne Held und Stadt da, und dem Spieler blieb kein Gegner.
+const AI_RIVAL_TRUCE_DAYS := 21
+# Erst Truppen, dann Bequemlichkeit: Bauten ohne Truppen kommen dran, wenn
+# danach noch so viel Gold uebrig bleibt.
+const AI_LUXURY_RESERVE := 1500
+const AI_LUXURY := ["spaeher", "mauer", "zitadelle"]
+# Hoechstens so viele Ziele am Tag (It. 96) - die Schritte sind fast immer
+# vorher alle; die Grenze ist nur der Notausgang aus der Schleife.
+const AI_LEGS_PER_DAY := 8
 
 # Fraktionen. Bewusst generische Namen (nicht HoMM3-IP), passt zur
 # Plan-Phase 1 ("Waldvolk"/"Menschen"/"Totenreich"/"Orks").
@@ -621,6 +638,8 @@ var _objects: Array = []
 var _keys: Array = []
 var _ridges_enabled: bool = true
 var _pass_tiles: Dictionary = {}
+# Felder der Gebirgsriegel ohne die Paesse - bleiben immer zu (It. 96).
+var _ridge_cells: Dictionary = {}
 # Dauerhafte Kampf-Anzeige zwischen TopBar und MapArea. Wird NIE von
 # Tap-Status ueberschrieben - bleibt stehen, bis ein neuer Kampf passiert.
 var _combat_label: Label
@@ -909,6 +928,7 @@ func _start(seed_value: int, requested_faction: int = -1, ridges: bool = true) -
 	# ueber Wasser, Wald und Sumpf hinweggehen und wirklich abriegeln.
 	_trace("STEP 3e2: Gebirgsriegel und Pässe")
 	_pass_tiles.clear()
+	_ridge_cells.clear()
 	var passes: Array = []
 	if _ridges_enabled:
 		passes = _carve_ridges(tiles, seed_value)
@@ -1265,6 +1285,7 @@ func _start(seed_value: int, requested_faction: int = -1, ridges: bool = true) -
 
 	# Tore, Passwaechter und Schluesselmeister (It. 82).
 	_place_pass_content(passes, seed_value)
+	_link_land(tiles)
 
 	_turn_number = 0
 	_init_fog_arrays()
@@ -1306,6 +1327,7 @@ func _carve_ridges(tiles: Array, seed_value: int) -> Array:
 			rows.append(r)
 			for dy in range(2):
 				tiles[(r + dy) * MAP_WIDTH + x] = MapGen.TILE_MOUNTAIN
+				_ridge_cells[Vector2i(x, r + dy)] = true
 		# Zwei Paesse mit Abstand, nicht am Rand.
 		var x1: int = rr.next_int(2, MAP_WIDTH - 3)
 		var x2: int = x1
@@ -1325,6 +1347,7 @@ func _carve_ridges(tiles: Array, seed_value: int) -> Array:
 				var pv: Vector2i = pt
 				if pv.y >= 0 and pv.y < MAP_HEIGHT:
 					tiles[pv.y * MAP_WIDTH + pv.x] = MapGen.TILE_GRASS
+					_ridge_cells.erase(pv)
 			passes.append({
 				"ridge": ri,
 				"tiles": ptiles,
@@ -1378,6 +1401,28 @@ func _place_pass_content(passes: Array, seed_value: int) -> void:
 			_objects.append({"pos": q, "kind": OBJECT_KEYMASTER, "owner": OWNER_NEUTRAL,
 				"guard": 0, "guard_unit": "", "gold": 0, "resource": col2, "amount": 0})
 			break
+
+
+# Jeder kommt zu jedem (It. 96): Staedte, Objekte, Monster und Pass-Zugaenge
+# haengen zusammen, ohne Grenztor. Laeuft als LETZTES, nach allem Wuerfeln -
+# so stehen auf jeder Karte dieselben Dinge an derselben Stelle wie vorher,
+# und alte Spielstaende bekommen nur Furten dazu.
+func _link_land(tiles: Array) -> void:
+	var must: Array = []
+	for c in _cities:
+		must.append(Vector2i(c["pos"]))
+	for ps in (_map.get("passes", []) as Array):
+		for pt in (ps["entries"] as Array):
+			if Rect2i(0, 0, MAP_WIDTH, MAP_HEIGHT).has_point(Vector2i(pt)):
+				must.append(Vector2i(pt))
+	for o in _objects:
+		if int(o["kind"]) != OBJECT_BORDER_GATE:
+			must.append(Vector2i(o["pos"]))
+	for m in _monsters:
+		must.append(Vector2i(m["pos"]))
+	var closed: Dictionary = _ridge_cells.duplicate()
+	closed.merge(_gate_map())
+	MapLink.connect_all(tiles, MAP_WIDTH, MAP_HEIGHT, must, closed)
 
 
 # Zone eines Feldes: 0 oberhalb des ersten Riegels, 1 dazwischen, 2 unten.
@@ -4793,6 +4838,7 @@ func _show_victory_panel() -> void:
 		_victory_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.25))
 	var vb := _victory_panel.get_node_or_null("VB") as VBoxContainer
 	if vb != null:
+		(vb.get_node("Sub") as Label).text = "Alle Gegner besiegt"
 		var stats := vb.get_node_or_null("Stats") as Label
 		if stats != null:
 			stats.text = _hero_stats_text()
@@ -6605,7 +6651,8 @@ func _build_victory_panel() -> void:
 	_victory_title = title
 
 	var sub := Label.new()
-	sub.text = "Alle Städte erobert"
+	sub.name = "Sub"
+	sub.text = "Alle Gegner besiegt"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 40)
 	vb.add_child(sub)
@@ -6614,6 +6661,9 @@ func _build_victory_panel() -> void:
 	stats.name = "Stats"
 	stats.text = ""
 	stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# Ohne Umbruch macht die Zeile mit den Fertigkeiten die ganze Tafel
+	# breiter als den Schirm, samt Knoepfen (It. 96).
+	stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	stats.add_theme_font_size_override("font_size", 36)
 	vb.add_child(stats)
 
@@ -6921,19 +6971,24 @@ func _enemy_economy_for(idx: int) -> void:
 		if eh == null:
 			return
 	eh.max_mp = ENEMY_BASE_MP + MP_BONUS_SPAEHER * spaeher
-	# Symmetrie zum Spieler: Gebaeude bauen und Rekruten kaufen nur,
-	# wenn der KI-Held aktuell auf einer eigenen Stadt steht. Sonst
-	# waechst die Armee auf der Jagd durch Gratis-Einheiten und der
-	# Spieler hat keine Chance. Gold stapelt sich und wird bei der
-	# Rueckkehr in die Stadt ausgegeben - genau wie beim Spieler.
+	_ai_spend(idx)
+
+
+# Ausgaben einer KI. Gebaut wird aus der Ferne, wie beim Spieler (It. 96) -
+# Truppen bekommt der HELD aber nur, wenn er in einer eigenen Stadt steht;
+# ist er unterwegs, gehen sie in die Stadtwachen.
+func _ai_spend(idx: int) -> void:
+	var e: Dictionary = _enemies[idx]
+	var eh: Hero = e["hero"] as Hero
+	if eh == null:
+		return
+	var oid: int = int(e["owner_id"])
 	var current_city: Dictionary = {}
 	for c in _cities:
 		if int(c["owner"]) == oid and Vector2i(c["pos"]) == eh.position:
 			current_city = c
 			break
-	if current_city.is_empty():
-		return
-	var priority: Array = ["kaserne", "schmiede", "reiterei", "markt", "spaeher", "mauer", "zitadelle"]
+	var priority: Array = ["kaserne", "markt", "schmiede", "reiterei", "spaeher", "mauer", "zitadelle"]
 	var guard: int = 0
 	var spent: bool = true
 	while spent and guard < 24:
@@ -6945,6 +7000,8 @@ func _enemy_economy_for(idx: int) -> void:
 				continue
 			var bcost: Dictionary = bdef["cost"]
 			if not eh.wallet.can_afford(bcost):
+				continue
+			if AI_LUXURY.has(bid) and int(eh.gold) - int(bcost.get("gold", 0)) < AI_LUXURY_RESERVE:
 				continue
 			var reqs: Array = _requires_list(bdef)
 			for c in _cities:
@@ -6969,6 +7026,9 @@ func _enemy_economy_for(idx: int) -> void:
 				break
 		if spent:
 			continue
+		if current_city.is_empty():
+			_ai_buy_guards(oid, eh)
+			return
 		# Keine Prioritaets-Gebaeude mehr affordable: Ueberschuss in Rekruten
 		# stecken. Ab recruit_idx wird vorwaerts der ERSTE kaufbare Slot
 		# gesucht (Gebaeude gebaut, Pool > 0, Ressourcen im Wallet, Slot in
@@ -7005,6 +7065,39 @@ func _enemy_economy_for(idx: int) -> void:
 			e["recruit_idx"] = (slot + 1) % f_order.size()
 			spent = true
 			break
+
+
+# Wachen fuer die Staedte dieser KI, solange ihr Held unterwegs ist (It. 96).
+# Vorher stand JEDE Gegnerstadt leer: ihr Held nahm alles mit, und der Spieler
+# lief ohne Kampf hinein. Gekauft wird aus dem Vorrat der Stadt, zum vollen
+# Preis, reihum ueber die Staedte - teure Truppen zuerst, sie halten laenger.
+func _ai_buy_guards(oid: int, eh: Hero) -> void:
+	var want: int = _threat_gold(eh.army) * AI_GUARD_PCT / 100
+	var bought: bool = true
+	while bought:
+		bought = false
+		for c in _cities:
+			if int(c["owner"]) != oid:
+				continue
+			var gar: Dictionary = c.get("garrison_army", {}) as Dictionary
+			if _threat_gold(gar) >= want:
+				continue
+			var pools: Dictionary = c.get("pools", {}) as Dictionary
+			var ids: Array = UnitType.recruitable_ids_for_faction(int(c["faction"]))
+			ids.reverse()
+			for uid in ids:
+				var u: String = String(uid)
+				var cost: Dictionary = UnitType.cost_dict_of(u)
+				if int(pools.get(u, 0)) <= 0 or not eh.wallet.can_afford(cost) \
+						or not (c["buildings"] as Array).has(UnitType.building_for(u)):
+					continue
+				eh.wallet.pay(cost)
+				Garrison.add(gar, u, 1)
+				pools[u] = int(pools[u]) - 1
+				c["garrison_army"] = gar
+				c["pools"] = pools
+				bought = true
+				break
 
 
 # Schatzkammer einer KI ohne Held. Fehlt sie (alter Spielstand), ist sie leer.
@@ -7085,8 +7178,8 @@ func _ai_walls(idx: int) -> Dictionary:
 			out[Vector2i(m["pos"])] = true
 	for oi in range(_enemies.size()):
 		var oh: Hero = _enemies[oi]["hero"] as Hero
-		if oi != idx and oh != null \
-				and army < oh.total_count() * (100 + AI_HUNT_SAFETY_PCT):
+		if oi != idx and oh != null and (_turn_number < AI_RIVAL_TRUCE_DAYS \
+				or army < oh.total_count() * (100 + AI_HUNT_SAFETY_PCT)):
 			out[oh.position] = true
 	for ph in _heroes:
 		var h: Hero = ph as Hero
@@ -7096,7 +7189,7 @@ func _ai_walls(idx: int) -> Dictionary:
 	return out
 
 
-func _enemy_march(idx: int) -> Callable:
+func _enemy_march(idx: int, new_day: bool = true) -> Callable:
 	# Einfache Gegner-KI: waehlt die naechstgelegene Nicht-eigene-Stadt
 	# (neutral, Spieler oder andere KI) per Dijkstra, laeuft mit
 	# Gradienten-Abstieg so weit wie MP reichen. Monster werden ignoriert
@@ -7118,7 +7211,8 @@ func _enemy_march(idx: int) -> Callable:
 	var fog_e: Array = e["fog"]
 	var pls_pos: Vector2i = e["player_last_seen_pos"]
 	var pls_turn: int = int(e["player_last_seen_turn"])
-	eh.end_turn()
+	if new_day:
+		eh.end_turn()
 	# Vor der Zielauswahl Fog aktualisieren, damit die KI ihre eigene Sicht
 	# kennt (sonst wuerde sie mit stale Fog aus der letzten Runde arbeiten).
 	_recompute_fog_ai(idx)
@@ -7142,11 +7236,14 @@ func _enemy_march(idx: int) -> Callable:
 	# der Kaempfe entscheidet (KI hat keinen Kampfkraft-Bonus).
 	var army: int = eh.total_count()
 	var grace: bool = _turn_number < AI_GRACE_DAYS
+	var truce: bool = _turn_number < AI_RIVAL_TRUCE_DAYS
 	for i in range(_cities.size()):
 		if int(_cities[i]["owner"]) == oid:
 			continue
 		var vs_player: bool = int(_cities[i]["owner"]) == OWNER_HERO
 		if vs_player and grace:
+			continue
+		if truce and _is_ai_owner(int(_cities[i]["owner"])):
 			continue
 		var cp: Vector2i = _cities[i]["pos"]
 		if _fog_get(fog_e, cp) == FOG_HIDDEN:
@@ -7177,7 +7274,8 @@ func _enemy_march(idx: int) -> Callable:
 	for i in range(_objects.size()):
 		var obj: Dictionary = _objects[i]
 		var okind: int = int(obj["kind"])
-		if okind == OBJECT_MINE and int(obj.get("owner", OWNER_NEUTRAL)) == oid:
+		var oowner: int = int(obj.get("owner", OWNER_NEUTRAL))
+		if okind == OBJECT_MINE and (oowner == oid or (truce and _is_ai_owner(oowner))):
 			continue
 		# Die KI holt nur, was sie auch verrechnen kann: Minen und
 		# Einsammel-Objekte. Bonus-Gebaeude hat sie frueher als "Schatz"
@@ -7216,7 +7314,7 @@ func _enemy_march(idx: int) -> Callable:
 	for rid_key in rs_hunt.keys():
 		var entry: Dictionary = rs_hunt[rid_key]
 		var rturn: int = int(entry["turn"])
-		if (_turn_number - rturn) >= FOG_ROT_TURNS:
+		if truce or (_turn_number - rturn) >= FOG_ROT_TURNS:
 			continue
 		# Rival muss noch leben, um ueberhaupt angreifbar zu sein.
 		var rh_live: Hero = null
@@ -7306,7 +7404,7 @@ func _enemy_march(idx: int) -> Callable:
 			var dph: int = abs(_hero.position.x - cp_d.x) + abs(_hero.position.y - cp_d.y)
 			if dph <= AI_THREAT_RADIUS:
 				is_threatened = true
-		if not is_threatened:
+		if not is_threatened and not truce:
 			for oi in range(_enemies.size()):
 				if oi == idx:
 					continue
@@ -7326,7 +7424,9 @@ func _enemy_march(idx: int) -> Callable:
 			defend_i = i
 			defend_cost = cd
 			defend_pos = cp_d
-	if defend_i >= 0:
+	# Wer den Bedroher schlagen kann, greift an, statt in der Stadt zu warten
+	# (It. 96): `hero` und `on_attack` sind nur gesetzt, wenn er stark genug ist.
+	if defend_i >= 0 and target_kind != "hero" and not on_attack:
 		target_kind = "defend"
 		target_idx = defend_i
 		target_cost = defend_cost
@@ -7650,6 +7750,7 @@ func _show_defeat_panel() -> void:
 		_victory_title.add_theme_color_override("font_color", Color(1.0, 0.4, 0.35))
 	var vb := _victory_panel.get_node_or_null("VB") as VBoxContainer
 	if vb != null:
+		(vb.get_node("Sub") as Label).text = "Du hast alles verloren"
 		var stats := vb.get_node_or_null("Stats") as Label
 		if stats != null:
 			stats.text = _hero_stats_text()
@@ -7714,21 +7815,42 @@ func _on_end_turn() -> void:
 	_advance_ai_phase(0)
 
 
-func _advance_ai_phase(start_idx: int) -> void:
-	for ai_idx in range(start_idx, _enemies.size()):
-		_enemy_economy_for(ai_idx)
+# Ein KI-Held macht am Tag so viel, wie seine Schritte hergeben (It. 96). Vorher
+# war nach dem ersten Ziel Schluss: eine Truhe drei Felder weiter kostete ihn
+# den ganzen Tag, waehrend der Spieler weiterlief. `leg` = wievieltes Ziel.
+func _advance_ai_phase(start_idx: int, leg: int = 0) -> void:
+	var ai_idx: int = start_idx
+	while ai_idx < _enemies.size():
+		if leg == 0:
+			_enemy_economy_for(ai_idx)
 		var walker: Hero = _enemies[ai_idx]["hero"] as Hero
-		var arrive: Callable = _enemy_march(ai_idx)
+		var arrive: Callable = _enemy_march(ai_idx, leg == 0)
 		# Sieht der Spieler den Marsch, laeuft er erst ab; die Phase geht
 		# danach in _enemy_landed weiter.
 		if _enemy_walk(walker, int(_enemies[ai_idx]["owner_id"]),
-				_enemy_landed.bind(arrive, ai_idx)):
+				_enemy_landed.bind(arrive, ai_idx, leg)):
 			return
 		if arrive.is_valid() and not bool(arrive.call()):
 			return
 		if _game_lost:
 			break
+		if _ai_goes_on(ai_idx, arrive, leg):
+			leg += 1
+		else:
+			ai_idx += 1
+			leg = 0
 	_finalize_turn()
+
+
+# Am Ziel angekommen und noch Schritte uebrig? Dann erst einkaufen, falls er
+# in einer eigenen Stadt steht, und weiter zum naechsten Ziel. Wer sich nicht
+# bewegt hat, bleibt stehen (verteidigt oder kommt an seinem Ziel nicht vorbei).
+func _ai_goes_on(ai_idx: int, arrive: Callable, leg: int) -> bool:
+	var eh: Hero = _enemies[ai_idx]["hero"] as Hero
+	if eh == null or not arrive.is_valid() or _enemy_trail.size() < 2:
+		return false
+	_ai_spend(ai_idx)
+	return eh.mp >= Move.UNIT and leg + 1 < AI_LEGS_PER_DAY
 
 
 # Steht ein SICHTBARER Gegner nahe an einer eigenen Stadt, die ihm nicht
@@ -7753,11 +7875,13 @@ func _city_warning() -> String:
 	return ""
 
 
-func _enemy_landed(arrive: Callable, ai_idx: int) -> void:
+func _enemy_landed(arrive: Callable, ai_idx: int, leg: int) -> void:
 	if arrive.is_valid() and not bool(arrive.call()):
 		return
 	if _game_lost:
 		_finalize_turn()
+	elif _ai_goes_on(ai_idx, arrive, leg):
+		_advance_ai_phase(ai_idx, leg + 1)
 	else:
 		_advance_ai_phase(ai_idx + 1)
 
