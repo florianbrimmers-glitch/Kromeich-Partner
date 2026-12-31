@@ -187,6 +187,11 @@ jobs:
           ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \
             --headless --path game/ --script tools/test_menu.gd
 
+      - name: Spielprotokoll-Tests (Verlauf, Spielstand, Fehler, Absturz)
+        run: |
+          ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \
+            --headless --path game/ --script tools/test_game_log.gd
+
       - name: Artefakt-Tests (Werte-Bonus, Truhen, Tausch)
         run: |
           ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \

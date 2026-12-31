@@ -32,6 +32,7 @@ const Artifacts := preload("res://scripts/core/Artifacts.gd")
 # Abenteuer-Objekte, zweite Welle (It. 78): Katalog und reine Regeln.
 const MapObj := preload("res://scripts/core/MapObjects.gd")
 const MapLink := preload("res://scripts/core/MapLink.gd")
+const GLog := preload("res://scripts/core/GameLog.gd")
 const Manual := preload("res://scripts/core/Manual.gd")
 const ManualPanel := preload("res://scripts/ui/ManualPanel.gd")
 # NUR fuer die Gitter-Zahlen der Anleitung.
@@ -718,6 +719,7 @@ func _trace(s: String) -> void:
 
 
 func _set_status(s: String) -> void:
+	GLog.line(s)
 	var lbl := get_node_or_null(status_label_path) as Label
 	if lbl != null:
 		lbl.text = s
@@ -785,6 +787,7 @@ func _ready() -> void:
 		var save: Dictionary = sm.pending_load
 		sm.pending_load = {}
 		if _restore_state(save):
+			_log_day()
 			return
 		# Korruptes Save: normal starten statt crashen.
 		_set_status("Laden fehlgeschlagen - neues Spiel")
@@ -793,8 +796,10 @@ func _ready() -> void:
 		var ng: Dictionary = sm.pending_new_game
 		sm.pending_new_game = {}
 		_start(int(ng.get("seed", _seed)), int(ng.get("faction", -1)))
+		_log_new_game()
 		return
 	_start(_seed)
+	_log_new_game()
 
 
 func _start(seed_value: int, requested_faction: int = -1, ridges: bool = true) -> void:
@@ -2137,6 +2142,8 @@ func _on_hero_bar(idx: int) -> void:
 
 
 func _set_combat(msg: String) -> void:
+	if msg != "":
+		GLog.line("* " + msg)
 	if _combat_label != null:
 		_combat_label.text = msg
 
@@ -2680,6 +2687,7 @@ func _toggle_view3d() -> void:
 	var btn := get_node_or_null(view3d_toggle_path) as Button
 	if btn != null:
 		btn.text = "2D" if _map3d_on else "3D"
+	_map3d_rest()
 	# Die beiden Ansichten haben verschiedene Raender.
 	_clamp_view_offset()
 	_request_redraw()
@@ -2690,6 +2698,8 @@ func _toggle_view3d() -> void:
 var _battles_open: int = 0
 
 func _map3d_rest() -> void:
+	GLog.view("Kampf" if _battles_open > 0 else "Stadt" if _city_screen != null
+		and _city_screen.visible else "Karte 3D" if _map3d_on else "Karte 2D")
 	if _map3d_vp == null:
 		return
 	var hidden: bool = _battles_open > 0 \
@@ -3047,6 +3057,7 @@ func _handle_tap(pos: Vector2) -> void:
 	var target := _tile_at_pixel(pos)
 	if target.x < 0:
 		return
+	GLog.line("Tipp %d,%d" % [target.x, target.y])
 
 	# Tap auf einen ANDEREN eigenen Helden: umschalten statt hinlaufen
 	# (M13a). Steht dort der aktive Held selbst, faellt der Tap durch - er
@@ -4523,6 +4534,10 @@ func _open_battle(opp_name: String, opp_army: int, allow_flee: bool, terrain_id:
 	# versetzt einen bestimmten Helden).
 	var fighting_hero: Hero = _hero
 	overlay.connect("battle_finished", func(result: Dictionary) -> void:
+		GLog.line("<< Kampfende: %s nach %d Runden | ich noch: %s | Gegner noch: %s" % [
+			result.get("outcome", "?"), int(result.get("rounds", 0)),
+			Garrison.summary(SaveCodec.int_dict(result.get("player_remaining", {}))),
+			Garrison.summary(SaveCodec.int_dict(result.get("enemy_remaining", {})))])
 		# Verbrauchtes Mana zuerst uebernehmen - EIN Ort fuer alle
 		# Kampf-Ausgaenge (Sieg, Niederlage, Flucht), statt in jedem der
 		# fuenf Callbacks daran zu denken.
@@ -4567,6 +4582,9 @@ func _open_battle(opp_name: String, opp_army: int, allow_flee: bool, terrain_id:
 		else:
 			e_stacks = _build_enemy_stacks(opp_name, opp_army,
 				int(siege_ctx.get("faction", -1)))
+		GLog.line(">> Kampf gegen %s%s, Boden %d | ich: %s | Gegner: %s" % [opp_name,
+			" mit Mauer" if bool(siege_ctx.get("siege", false)) else "", terrain_id,
+			_log_stacks(p_stacks), _log_stacks(e_stacks)])
 		# Steht auf einer Seite niemand, ist der Kampf vorbei, bevor er
 		# beginnt (It. 94). Der Kampf-Screen suchte sonst endlos nach dem
 		# naechsten Zug - ein Held, der alles in der Garnison gelassen hat,
@@ -5042,6 +5060,7 @@ func _check_victory() -> void:
 
 
 func _show_victory_panel() -> void:
+	GLog.line("#### SIEG an Tag %d" % _day_num())
 	Sound.play("victory")
 	if _victory_panel == null:
 		return
@@ -6964,12 +6983,14 @@ func _build_victory_panel() -> void:
 	back_btn.add_theme_font_size_override("font_size", 40)
 	back_btn.pressed.connect(_on_back)
 	vb.add_child(back_btn)
+	vb.add_child(ManualPanel.copy_button())
 
 
 func _on_victory_new_map() -> void:
 	_victory_panel.visible = false
 	_game_won = false
 	_start(_seed + 1, _player_faction)
+	_log_new_game()
 
 
 func _build_city_screen() -> void:
@@ -7549,6 +7570,8 @@ func _ai_hero_falls(idx: int) -> void:
 	var eh: Hero = e["hero"] as Hero
 	if eh != null:
 		e["treasury"] = eh.wallet
+		GLog.line("KI %s: Held fällt bei %d,%d" % [_log_party(int(e["owner_id"])),
+			eh.position.x, eh.position.y])
 	e["hero"] = null
 
 
@@ -7579,6 +7602,7 @@ func _ai_hire_hero(e: Dictionary) -> Hero:
 		h.mana = Spells.max_mana(int(h.knowledge))
 		e["hero"] = h
 		e["treasury"] = null
+		GLog.line("KI %s: neuer Held bei %d,%d" % [_log_party(int(e["owner_id"])), p.x, p.y])
 		return h
 	return null
 
@@ -8121,6 +8145,9 @@ func _enemy_arrive(idx: int, target_kind: String, target_idx: int,
 			if int(tc.get("owner", OWNER_NEUTRAL)) == OWNER_HERO:
 				_turn_alarm = "Stadt %s verloren - sie stand ohne Wache da!" \
 					% FACTION_NAMES[int(tc["faction"])]
+			GLog.line("KI %s nimmt Stadt %d,%d (vorher %s, Wache %s)" % [_log_party(oid),
+				target_pos.x, target_pos.y, _log_party(int(tc.get("owner", OWNER_NEUTRAL))),
+				Garrison.summary(gar)])
 			tc["owner"] = oid
 			tc["garrison_army"] = {}
 		elif target_kind == "mine":
@@ -8219,6 +8246,8 @@ func _grace_left() -> int:
 
 
 func _show_defeat_panel() -> void:
+	GLog.line("#### NIEDERLAGE an Tag %d" % _day_num())
+	_log_day()
 	Sound.play("defeat")
 	if _victory_panel == null:
 		return
@@ -8235,6 +8264,7 @@ func _show_defeat_panel() -> void:
 
 
 func _on_end_turn() -> void:
+	GLog.line("-- Tag %d beendet" % _day_num())
 	_hide_info()
 	# Gebaeude-Effekte pro eigener Stadt:
 	#   Spaeher  -> max_mp hoch
@@ -8419,6 +8449,69 @@ func _finalize_turn() -> void:
 	# Niederlage nicht mehr speichern (das Autosave wurde dort geloescht).
 	if not _game_won and not _game_lost:
 		SaveLib.write_save(_capture_state())
+	_log_day()
+
+
+# --- Spielprotokoll (It. 103) ----------------------------------------------
+# Was der Spieler sieht, laeuft ueber _set_status/_set_combat mit. Hier steht,
+# was er NICHT sieht: die Lage aller Parteien, einmal je Tag.
+
+func _log_new_game() -> void:
+	GLog.begin("Karte %d, Volk %s" % [_seed, FACTION_NAMES[clampi(_player_faction, 0, 3)]])
+	_log_day()
+
+
+func _log_party(oid: int) -> String:
+	if oid == OWNER_HERO:
+		return "Spieler"
+	for e in _enemies:
+		if int(e["owner_id"]) == oid:
+			return "%s(%d)" % [FACTION_NAMES[int(e.get("primary_faction", 1))], oid]
+	return "niemand"
+
+
+func _log_stacks(stacks: Array) -> String:
+	var army: Dictionary = {}
+	for st in stacks:
+		Garrison.add(army, String(st["type"]), int(st["count"]))
+	return "%s (Wert %d)" % [Garrison.summary(army), _threat_gold(army)]
+
+
+func _log_day() -> void:
+	if not GLog.is_on():
+		return
+	_map3d_rest()
+	GLog.line("==== Tag %d: %s ====" % [_day_num(), _calendar_text()])
+	var mine: Array = []
+	for h in _heroes:
+		mine.append(_log_hero(h as Hero, OWNER_HERO))
+	_log_side(OWNER_HERO, _purse, mine)
+	for e in _enemies:
+		var eh: Hero = e["hero"] as Hero
+		_log_side(int(e["owner_id"]), eh.wallet if eh != null else _ai_treasury(e),
+			[_log_hero(eh, int(e["owner_id"]))] if eh != null else [])
+
+
+func _log_hero(h: Hero, oid: int) -> String:
+	return "Held St%d %d,%d A%d V%d Kraft %d [%s]" % [h.level, h.position.x, h.position.y,
+		h.att, h.def, _hero_power(h, oid), Garrison.summary(h.army)]
+
+
+func _log_side(oid: int, purse: Wallet, heroes: Array) -> void:
+	var towns: Array = []
+	for c in _cities:
+		if int(c["owner"]) == oid:
+			towns.append("%s %d,%d {%s} Wache %s" % [FACTION_NAMES[int(c["faction"])],
+				c["pos"].x, c["pos"].y, ",".join(c["buildings"] as Array),
+				Garrison.summary(c.get("garrison_army", {}) as Dictionary)])
+	var mines: Dictionary = {}
+	for o in _objects:
+		if int(o["kind"]) == OBJECT_MINE and int(o.get("owner", OWNER_NEUTRAL)) == oid:
+			var r: String = String(o.get("resource", "gold"))
+			mines[r] = int(mines.get(r, 0)) + 1
+	GLog.line("%s | %s | %s | %d Städte: %s | Minen %s" % [_log_party(oid),
+		Wallet.cost_text(purse.to_dict()), "; ".join(heroes) if not heroes.is_empty() else "KEIN HELD",
+		towns.size(), "; ".join(towns), str(mines) if not mines.is_empty() else "keine"])
 
 
 func _on_ai_attack_result(result: Dictionary, ai_idx: int, next_idx: int) -> void:
@@ -8554,7 +8647,7 @@ func _on_help() -> void:
 			LOSS_GRACE_DAYS,
 			Hero.MAX_ARMY_SLOTS,
 			TBS.GRID_COLS, TBS.GRID_ROWS,
-			Spells.CASTS_PER_ROUND))
+			Spells.CASTS_PER_ROUND), _before_log_copy)
 	_help_panel.visible = true
 	Sound.play("ui_tap")
 
@@ -8569,6 +8662,12 @@ func _on_back() -> void:
 	# "kurz rausgehen" der Normalfall, nicht die Ausnahme.
 	_save_now()
 	get_tree().change_scene_to_file("res://scenes/Main.tscn")
+
+
+# Frischer Stand ins Protokoll, nicht der vom letzten Tagesende.
+func _before_log_copy() -> void:
+	_enemy_skip()
+	_save_now()
 
 
 # EIN Ort fuers Sichern. Nach Sieg oder Niederlage NICHT mehr speichern -

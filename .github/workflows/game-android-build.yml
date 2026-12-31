@@ -152,6 +152,10 @@ jobs:
       - name: Import project (headless)
         working-directory: game
         run: |
+          # Die Fassung steht im Spielprotokoll (It. 103): sonst raet man,
+          # welcher Stand auf dem Handy lief.
+          sed -i "s|^config/name=.*|&\nconfig/version=\"${GITHUB_SHA::7}\"|" project.godot
+          grep -n '^config/version' project.godot
           ../godot --headless --import || true
           ../godot --headless --import
 

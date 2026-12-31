@@ -13,6 +13,7 @@ extends Control
 # Loeschen von preview_battle.gd in It. 36).
 
 const SaveLib := preload("res://scripts/core/SaveManager.gd")
+const GLog := preload("res://scripts/core/GameLog.gd")
 const Manual := preload("res://scripts/core/Manual.gd")
 const ManualPanel := preload("res://scripts/ui/ManualPanel.gd")
 # NUR fuer die Zahlen der Anleitung: sie muessen aus den Konstanten
@@ -44,6 +45,7 @@ var _seed_edit: LineEdit
 var _help_panel: Panel
 
 func _ready() -> void:
+	GLog.view("Menü")
 	var wbtn := get_node_or_null(worldmap_button_path) as Button
 	if wbtn != null:
 		wbtn.pressed.connect(_on_worldmap_pressed)

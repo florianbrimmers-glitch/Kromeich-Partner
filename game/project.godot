@@ -24,6 +24,7 @@ config/icon="res://assets/icon.svg"
 
 [autoload]
 
+GameLog="*res://scripts/core/GameLog.gd"
 SaveManager="*res://scripts/core/SaveManager.gd"
 Sfx="*res://scripts/core/Sfx.gd"
 

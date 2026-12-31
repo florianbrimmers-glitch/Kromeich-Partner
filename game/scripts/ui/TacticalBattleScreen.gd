@@ -115,6 +115,7 @@ const BTN_SLOTS := 4
 # Weltkarte in It. 53b. Sie sitzt als SubViewport IN der Gitterflaeche und
 # liest dasselbe Modell ueber _field3d_ctx(); Kampfmathematik,
 # Zugreihenfolge und Balance sind davon nicht beruehrt.
+const GLog := preload("res://scripts/core/GameLog.gd")
 const Field3D := preload("res://scripts/ui/BattleField3D.gd")
 
 var _view3d_btn: Button
@@ -2195,6 +2196,7 @@ func _refresh() -> void:
 
 
 func _set_action(txt: String) -> void:
+	GLog.detail("R%d %s" % [_round, txt])
 	_log.append(txt)
 	if _log.size() > LOG_LINES:
 		_log = _log.slice(_log.size() - LOG_LINES)
@@ -2792,6 +2794,7 @@ func _check_end() -> bool:
 		"player_remaining": _remaining_of(_p_stacks),
 		"enemy_remaining": _remaining_of(_e_stacks),
 	}
+	res["rounds"] = _round
 	battle_finished.emit(res)
 	return true
 

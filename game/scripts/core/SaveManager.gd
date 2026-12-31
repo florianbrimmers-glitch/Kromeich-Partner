@@ -11,8 +11,12 @@ extends Node
 # Atomar geschrieben (.tmp + rename), damit ein App-Kill mitten im
 # Schreiben keinen korrupten Autosave hinterlaesst.
 
+const GLog := preload("res://scripts/core/GameLog.gd")
+
 const SAVE_DIR := "user://saves"
 const AUTOSAVE_PATH := "user://saves/autosave.json"
+# Letzter Stand der zuletzt beendeten Partie, nur fuers Spielprotokoll (It. 103).
+const ENDED_PATH := "user://saves/beendet.json"
 const SAVE_VERSION := 5
 
 # v1 -> v2: Einheiten-IDs der 3-Tier-Aera (M4-Migration). Das Mapping
@@ -68,7 +72,15 @@ static func has_autosave() -> bool:
 
 static func delete_autosave() -> void:
 	if FileAccess.file_exists(AUTOSAVE_PATH):
-		DirAccess.remove_absolute(AUTOSAVE_PATH)
+		if GLog.is_on():
+			DirAccess.rename_absolute(AUTOSAVE_PATH, ENDED_PATH)
+		else:
+			DirAccess.remove_absolute(AUTOSAVE_PATH)
+
+
+# Knopf "Protokoll kopieren": Verlauf plus Spielstand in die Zwischenablage.
+static func copy_log() -> int:
+	return GLog.copy(read_save(AUTOSAVE_PATH if has_autosave() else ENDED_PATH))
 
 
 # Migrations-Kette: hebt aeltere Formate Schritt fuer Schritt auf
