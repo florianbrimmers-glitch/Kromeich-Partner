@@ -39,6 +39,7 @@ const TBS := preload("res://scripts/ui/TacticalBattleScreen.gd")
 const Abil := preload("res://scripts/core/Abilities.gd")
 const AiPlan := preload("res://scripts/core/AiPlan.gd")
 const BldNames := preload("res://scripts/core/BuildingNames.gd")
+const Guild := preload("res://scripts/core/Guild.gd")
 
 # Weltkarten-Screen. Rendert eine deterministische Zufallskarte per
 # _draw() und erlaubt den Helden per Tap zu bewegen. Dijkstra berechnet
@@ -421,7 +422,7 @@ const AI_RIVAL_SPARE_DAYS := 21
 # Erst Truppen, dann Bequemlichkeit: Bauten ohne Truppen kommen dran, wenn
 # danach noch so viel Gold uebrig bleibt.
 const AI_LUXURY_RESERVE := 1500
-const AI_LUXURY := ["spaeher", "mauer", "zitadelle"]
+const AI_LUXURY := ["spaeher", "gilde", "mauer", "zitadelle"]
 # Rohstoffe, die sie beim Verkaufen behaelt (It. 99), und was ihr bleibt,
 # wenn sie dringend einen neuen Helden braucht.
 const AI_KEEP_RAW := {"wood": 12, "ore": 12, "rare": 4}
@@ -468,6 +469,8 @@ const BUILDINGS := [
 		"info": "Gibt deinen Helden dauerhaft +%d Kampfkraft. Steht hier auch eine Stadtmauer, schießt ihr Pfeilturm stärker (+%d Schaden).", "info_args": [WACHTURM_COMBAT_BONUS, SIEGE_TOWER_WACHTURM_BONUS]},
 	{"id": "kapelle",  "name": "Kapelle",  "cost": {"gold": 500, "wood": 2, "ore": 2, "crystal": 1}, "effect": "+10 XP/Tag, +1 Glück im Kampf",
 		"info": "Bringt dem aktiven Helden jeden Tag %d Erfahrung und gibt +%d Glück im Kampf (höchstens +%d).", "info_args": [KAPELLE_XP_PER_TURN, LUCK_PER_KAPELLE, LUCK_MAX]},
+	{"id": "gilde",    "name": "Magiergilde", "cost": {"gold": 800, "wood": 5, "ore": 5}, "effect": "Helden lernen hier neue Zauber",
+		"info": "Jeder Held, der hier einkehrt, lernt die Zauber der Gilde. Du kannst sie zweimal ausbauen, dann lehrt sie stärkere. Wer in der Stadt übernachtet, hat morgens volles Mana."},
 	{"id": "mauer",    "name": "Stadtmauer", "cost": {"gold": 1200, "ore": 10, "wood": 5}, "effect": "Belagerung: +2 Verteidigung, Pfeilturm, Angreifer braucht Bresche",
 		"info": "Schützt die Stadt bei Belagerung: +2 Verteidigung, ein Pfeilturm schießt mit, und Angreifer brauchen erst eine Bresche."},
 	{"id": "zitadelle", "name": "Zitadelle", "cost": {"gold": 2500, "wood": 10, "ore": 10, "crystal": 1}, "effect": "Rekruten Tier 7", "requires": ["reiterei", "mauer"],
@@ -5315,10 +5318,7 @@ func _fill_adventure_spells() -> void:
 		c.queue_free()
 	if _hero == null:
 		return
-	var known: Array = Spells.known_adventure(
-		Spells.schools_for_faction(_player_faction),
-		Skills.wisdom_tier(_hero.skills))
-	for sid in known:
+	for sid in _adventure_spells_of(_hero):
 		var spell: String = String(sid)
 		var cost: int = Spells.cost_of(spell)
 		var b := Button.new()
@@ -6071,6 +6071,10 @@ func _hero_stats_text() -> String:
 		for sid in _hero.skills.keys():
 			parts.append(Skills.summary_line(String(sid), int(_hero.skills[sid])))
 		lines.append("  ".join(parts))
+	var spells: Array = _all_spells_of(_hero).map(
+		func(s): return Spells.display_name(String(s)))
+	if not spells.is_empty():
+		lines.append("Zauber: " + ", ".join(spells))
 	return "\n".join(lines)
 
 
@@ -6711,7 +6715,8 @@ func _known_spells_of(h: Hero, fid: int = -1) -> Array:
 		Skills.wisdom_tier(h.skills if h != null else {}))
 	if h != null:
 		for sp in h.extra_spells:
-			if not out.has(String(sp)):
+			# Abenteuer-Zauber gehoeren nicht ins Zauberbuch des Kampfs.
+			if not out.has(String(sp)) and not Spells.ADVENTURE.has(String(sp)):
 				out.append(String(sp))
 	return out
 
@@ -6886,7 +6891,17 @@ func _regen_mana() -> void:
 			continue
 		var cap: int = Spells.max_mana(int(hero.knowledge))
 		var gain: int = MANA_REGEN_PER_DAY + Skills.mana_regen(hero.skills)
-		hero.mana = clampi(int(hero.mana) + gain, 0, cap)
+		hero.mana = cap if _rests_in_guild(hero, OWNER_HERO) \
+			else clampi(int(hero.mana) + gain, 0, cap)
+
+
+# Wer in einer eigenen Stadt mit Gilde uebernachtet, hat morgens volles Mana
+# (It. 100, Regel des Vorbilds). Ohne sie waechst es um 1 am Tag - neue Zauber
+# waeren sonst kaum zu bezahlen.
+func _rests_in_guild(h: Hero, owner_id: int) -> bool:
+	var ci: int = _city_at(h.position)
+	return ci >= 0 and int(_cities[ci]["owner"]) == owner_id \
+		and Guild.level_of(_cities[ci]) > 0
 
 
 # Sichtweite des AKTIVEN Helden: Grundwert plus Aufklaeren.
@@ -7025,7 +7040,82 @@ func _city_ctx(city_idx: int) -> Dictionary:
 		"week_event": String(_week_event().get("title", "")),
 		"week_quiet": WeekFx.is_quiet(_week_event()),
 		"hero_here": in_city != null,
+		"guild": _guild_ctx(city, in_city),
 	}
+
+
+# Alles, was das Gilden-Fenster zeigt (It. 100). "known" und "wisdom" gelten
+# fuer den Helden in der Stadt, sonst fuer den aktiven.
+func _guild_ctx(city: Dictionary, in_city: Hero) -> Dictionary:
+	var h: Hero = in_city if in_city != null else _hero
+	var lv: int = Guild.level_of(city)
+	return {
+		"level": lv,
+		"max": Guild.MAX_LEVEL,
+		"offers": _guild_offers(city),
+		"next_cost": Guild.upgrade_cost(lv),
+		"known": _all_spells_of(h),
+		"wisdom": Skills.wisdom_tier(h.skills) if h != null else 0,
+		"power": int(h.spell_power) if h != null else 1,
+	}
+
+
+func _guild_offers(city: Dictionary) -> Array:
+	return Guild.offers(_seed, Vector2i(city["pos"]), int(city.get("faction", 1)))
+
+
+# Kampf- und Abenteuer-Zauber eines Helden zusammen.
+func _all_spells_of(h: Hero, fid: int = -1) -> Array:
+	var out: Array = _known_spells_of(h, fid)
+	for sp in _adventure_spells_of(h, fid):
+		if not out.has(sp):
+			out.append(sp)
+	return out
+
+
+func _adventure_spells_of(h: Hero, fid: int = -1) -> Array:
+	if h == null:
+		return []
+	var out: Array = Spells.known_adventure(
+		Spells.schools_for_faction(fid if fid >= 0 else _player_faction),
+		Skills.wisdom_tier(h.skills))
+	for sp in h.extra_spells:
+		if Spells.ADVENTURE.has(String(sp)) and not out.has(String(sp)):
+			out.append(String(sp))
+	return out
+
+
+# Ein Held lernt in dieser Stadt, was die Gilde ihm beibringen kann. Gilt fuer
+# Spieler und KI. Gibt die neuen Zauber zurueck.
+func _guild_teach(h: Hero, city: Dictionary, fid: int = -1) -> Array:
+	var lv: int = Guild.level_of(city)
+	if h == null or lv <= 0:
+		return []
+	var fresh: Array = Guild.lessons(_guild_offers(city), lv, _all_spells_of(h, fid),
+		Skills.wisdom_tier(h.skills))
+	for sp in fresh:
+		h.extra_spells.append(sp)
+	return fresh
+
+
+# Alle eigenen Helden, die in eigenen Staedten stehen, gehen in die Schule.
+# Gibt die Meldung zurueck, leer wenn niemand etwas Neues gelernt hat.
+func _guild_lessons_player() -> String:
+	var notes: Array = []
+	for c in _cities:
+		if int(c["owner"]) != OWNER_HERO:
+			continue
+		for i in range(_heroes.size()):
+			var h: Hero = _heroes[i] as Hero
+			if h == null or h.position != Vector2i(c["pos"]):
+				continue
+			var fresh: Array = _guild_teach(h, c)
+			if fresh.is_empty():
+				continue
+			notes.append("%s lernt: %s" % [
+				"Dein Held" if _heroes.size() <= 1 else "Held %d" % (i + 1),
+				", ".join(fresh.map(func(s): return Spells.display_name(String(s))))])
+	return "  ".join(notes)
 
 
 # Einstieg fuer "Stadt oeffnen": gibt der CityScreen-Overlay den
@@ -7034,8 +7124,13 @@ func _city_ctx(city_idx: int) -> Dictionary:
 func _show_city(city_idx: int) -> void:
 	_selected_city = city_idx
 	_hide_info()
+	var lesson: String = _guild_lessons_player()
 	if _city_screen != null:
 		_city_screen.open(_city_ctx(city_idx))
+		if lesson != "":
+			_city_screen.show_lesson(lesson)
+	if lesson != "":
+		_set_combat(lesson)
 
 
 func _on_city_build(building_id: String) -> void:
@@ -7096,6 +7191,9 @@ func _hide_city() -> void:
 func _buy_building(city_idx: int, bld_idx: int) -> void:
 	var b: Dictionary = BUILDINGS[bld_idx]
 	var bid: String = b["id"]
+	if bid == Guild.BUILDING and Guild.level_of(_cities[city_idx]) > 0:
+		_upgrade_guild(city_idx)
+		return
 	var cost: Dictionary = b["cost"]
 	if not _purse.can_afford(cost):
 		_set_status("Es fehlt: %s" % _purse.missing_text(cost))
@@ -7114,6 +7212,24 @@ func _buy_building(city_idx: int, bld_idx: int) -> void:
 	_purse.pay(cost)
 	_update_labels()
 	_set_status("Gebaut: " + BldNames.of(bid, int(city.get("faction", 1)), String(b["name"])))
+	_show_city(city_idx)
+
+
+func _upgrade_guild(city_idx: int) -> void:
+	var city: Dictionary = _cities[city_idx]
+	var lv: int = Guild.level_of(city)
+	var cost: Dictionary = Guild.upgrade_cost(lv)
+	if cost.is_empty() or int(city["owner"]) != OWNER_HERO:
+		return
+	if not _purse.can_afford(cost):
+		_set_status("Es fehlt: %s" % _purse.missing_text(cost))
+		return
+	_purse.pay(cost)
+	city["guild_level"] = lv + 1
+	Sound.play("build")
+	_update_labels()
+	_set_status("%s ausgebaut auf Stufe %d" % [
+		BldNames.of(Guild.BUILDING, int(city.get("faction", 1))), lv + 1])
 	_show_city(city_idx)
 
 
@@ -7262,6 +7378,8 @@ func _enemy_economy_for(idx: int) -> void:
 	_ai_gain_xp(idx, KAPELLE_XP_PER_TURN * _buildings_of(oid, "kapelle"))
 	eh.mana = clampi(int(eh.mana) + MANA_REGEN_PER_DAY + Skills.mana_regen(eh.skills),
 		0, Spells.max_mana(int(eh.knowledge)))
+	if _rests_in_guild(eh, oid):
+		eh.mana = Spells.max_mana(int(eh.knowledge))
 	_recalc_max_mp_of(eh, oid)
 	_ai_spend(idx)
 
@@ -7281,7 +7399,7 @@ func _ai_spend(idx: int) -> void:
 		if int(c["owner"]) == oid and Vector2i(c["pos"]) == eh.position:
 			current_city = c
 			break
-	var priority: Array = ["kaserne", "markt", "schmiede", "reiterei", "spaeher", "mauer", "zitadelle"]
+	var priority: Array = ["kaserne", "markt", "schmiede", "reiterei", "spaeher", "gilde", "mauer", "zitadelle"]
 	var guard: int = 0
 	var spent: bool = true
 	while spent and guard < 24:
@@ -7324,6 +7442,7 @@ func _ai_spend(idx: int) -> void:
 		if current_city.is_empty():
 			_ai_buy_guards(oid, eh)
 			return
+		_ai_study(e, eh, current_city)
 		# Keine Prioritaets-Gebaeude mehr affordable: Ueberschuss in Rekruten
 		# stecken. Ab recruit_idx wird vorwaerts der ERSTE kaufbare Slot
 		# gesucht (Gebaeude gebaut, Pool > 0, Ressourcen im Wallet, Slot in
@@ -7360,6 +7479,20 @@ func _ai_spend(idx: int) -> void:
 			e["recruit_idx"] = (slot + 1) % f_order.size()
 			spent = true
 			break
+
+
+# Die KI lernt in ihrer Gilde nach denselben Regeln wie der Spieler und baut
+# sie aus, wenn danach noch Geld fuer Truppen bleibt (It. 100).
+func _ai_study(e: Dictionary, eh: Hero, city: Dictionary) -> void:
+	var lv: int = Guild.level_of(city)
+	if lv <= 0:
+		return
+	var cost: Dictionary = Guild.upgrade_cost(lv)
+	if not cost.is_empty() and eh.wallet.can_afford(cost) \
+			and int(eh.gold) - int(cost.get("gold", 0)) >= AI_LUXURY_RESERVE:
+		eh.wallet.pay(cost)
+		city["guild_level"] = lv + 1
+	_guild_teach(eh, city, int(e["primary_faction"]))
 
 
 # Was sie nicht braucht, verkauft die KI am Markt - zu den Kursen des
@@ -8575,6 +8708,8 @@ func _restore_state(d: Dictionary) -> bool:
 		c["garrison_army"] = SaveCodec.int_dict(c.get("garrison_army", {}))
 		c.erase("garrison")   # v2-Rest, migrate() hat ihn schon umgesetzt
 		c["pools"] = SaveCodec.int_dict(c.get("pools", {}))
+		if c.has("guild_level"):
+			c["guild_level"] = int(c["guild_level"])
 		_cities.append(c)
 	_objects.clear()
 	for od in d.get("objects", []):

@@ -228,12 +228,10 @@ static func max_spell_level(wisdom_tier: int) -> int:
 
 # Zauber, die dieser Held wirken kann.
 #
-# Vereinfachung, bewusst und dokumentiert: es gibt noch keine Magiergilde
-# als Gebaeude, also kennt der Held von Anfang an alle umgesetzten Zauber
-# seiner Fraktions-Schulen bis zur erlaubten Stufe. `affinity_schools`
-# kommt aus data/factions.json und gibt den Fraktionen damit eine eigene
-# Magie. Eine Gilde kann das spaeter einschraenken, ohne dass sich hier
-# etwas aendert.
+# Grundstock: alle umgesetzten Zauber seiner Fraktions-Schulen bis zur
+# erlaubten Stufe. `affinity_schools` kommt aus data/factions.json und gibt
+# den Fraktionen damit eine eigene Magie. Alles Weitere lernt er in der
+# Magiergilde (core/Guild.gd, It. 100) oder an Schreinen (extra_spells).
 static func known(schools: Array, wisdom_tier: int) -> Array:
 	var cap: int = max_spell_level(wisdom_tier)
 	var out: Array = []
@@ -321,6 +319,27 @@ static func is_aoe(spell_id: String) -> bool:
 	return bool(d.get("aoe", false))
 
 
+# Was ein Status-Zauber TUT, mit der Zahl aus StatusFx (It. 100). Vorher stand
+# im Zauberbuch "Steinhaut - 5 Mana - steinhaut, 3 Runden".
+static func effect_text(spell_id: String) -> String:
+	match spell_id:
+		"haste": return "+%d Tempo" % StatusFx.HASTE_SPD_BONUS
+		"slow": return "-%d Tempo beim Gegner" % StatusFx.SLOW_SPD_MALUS
+		"stone_skin": return "+%d Verteidigung" % StatusFx.STONE_SKIN_DEF_BONUS
+		"weakness": return "-%d Angriff beim Gegner" % StatusFx.WEAKNESS_ATT_MALUS
+		"curse": return "Gegner macht %d %% weniger Schaden" % \
+			roundi((1.0 - StatusFx.CURSE_DEALT_FACTOR) * 100.0)
+		"blind": return "Gegner setzt aus"
+		"bless": return "immer voller Schaden"
+		"shield": return "%d %% weniger Nahkampfschaden" % \
+			roundi((1.0 - StatusFx.SHIELD_MELEE_FACTOR) * 100.0)
+		"counterstrike": return "+%d Gegenschlag je Runde" % StatusFx.READY_EXTRA_RETALIATIONS
+		"prayer": return "+%d Angriff, Verteidigung, Tempo für alle" % StatusFx.PRAYER_STAT_BONUS
+		"protection_fire": return "%d %% weniger Feuerschaden" % \
+			roundi((1.0 - StatusFx.FIRE_WARD_FACTOR) * 100.0)
+	return ""
+
+
 static func status_of(spell_id: String) -> Dictionary:
 	return STATUS_SPELLS.get(spell_id, {}) as Dictionary
 
@@ -335,10 +354,12 @@ static func book_line(spell_id: String, power: int) -> String:
 		parts.append("%d HP wiederbeleben" % revive_of(spell_id, power))
 	elif HEAL_SPELLS.has(spell_id):
 		parts.append("%d HP heilen" % heal_of(spell_id, power))
+	elif spell_id == "town_gate":
+		parts.append("bringt den Helden in die nächste eigene Stadt")
 	else:
 		var st: Dictionary = status_of(spell_id)
 		if not st.is_empty():
-			var scope: String = "ganze Armee" if not needs_target(spell_id) else ""
-			parts.append("%s, %d Runden%s" % [StatusFx.label(String(st["status"])),
-				int(st["rounds"]), (" (" + scope + ")") if scope != "" else ""])
+			var n: int = int(st["rounds"])
+			parts.append("%s, %d %s" % [effect_text(spell_id), n,
+				"Runde" if n == 1 else "Runden"])
 	return "  -  ".join(parts)

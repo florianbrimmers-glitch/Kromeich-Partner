@@ -27,6 +27,8 @@ extends "res://scripts/ui/Scene3D.gd"
 # legt nur fest, wie aus dem Anteil (x, y) ein Ort im Panorama wird.
 
 const MODELS_PATH := "res://assets/models/city.glb"
+# Die Magiergilde (It. 100) liegt fuer sich, siehe tools/gen_city_guild3d.py.
+const GUILD_PATH := "res://assets/models/city_guild.glb"
 const WORLD_PATH := "res://assets/models/world.glb"
 const NATURE_PATH := "res://assets/models/nature.glb"
 const LAND_SHADER := preload("res://scripts/ui/city_land.gdshader")
@@ -148,7 +150,7 @@ var _props: Dictionary = {}
 
 
 func _init() -> void:
-	model_paths = [MODELS_PATH, WORLD_PATH, NATURE_PATH]
+	model_paths = [MODELS_PATH, GUILD_PATH, WORLD_PATH, NATURE_PATH]
 	transparent_prefix = ""
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_noise.frequency = 0.08

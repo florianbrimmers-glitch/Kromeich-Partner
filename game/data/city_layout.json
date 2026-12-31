@@ -54,9 +54,15 @@
    "y": 0.875,
    "z": 0,
    "s": 1.02
+  },
+  "gilde": {
+   "x": 0.72,
+   "y": 0.875,
+   "z": 0,
+   "s": 0.98
   }
  },
- "_comment_plain": "buildings_plain: Layout fuer Fraktionen OHNE gemalten Hintergrund. Der Satz 'buildings' sitzt im Innenhof der gemalten Menschen-Ringmauer (Band y 0.48-0.80) - ohne Bild wirkt die obere Haelfte leer und die Beschriftungen (Name + Zustand) kollidieren, weil die Reihen nur ~95 px auseinander liegen. 'plain' verteilt dieselben 9 Plots ueber y 0.14-0.86 mit ~0.12 Zeilenabstand, das reicht fuer zwei Textzeilen je Plot.",
+ "_comment_plain": "buildings_plain: Layout fuer Fraktionen OHNE gemalten Hintergrund. Der Satz 'buildings' sitzt im Innenhof der gemalten Menschen-Ringmauer (Band y 0.48-0.80) - ohne Bild wirkt die obere Haelfte leer und die Beschriftungen (Name + Zustand) kollidieren, weil die Reihen nur ~95 px auseinander liegen. 'plain' verteilt dieselben Plots ueber y 0.14-0.86 mit ~0.12 Zeilenabstand, das reicht fuer zwei Textzeilen je Plot.",
  "buildings_plain": {
   "kapelle": {
    "x": 0.26,
@@ -99,7 +105,12 @@
    "z": 0
   },
   "mauer": {
-   "x": 0.5,
+   "x": 0.26,
+   "y": 0.86,
+   "z": 0
+  },
+  "gilde": {
+   "x": 0.74,
    "y": 0.86,
    "z": 0
   }

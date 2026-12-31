@@ -494,9 +494,30 @@ RECIPES = {
                       orn=["windows_high", "banner_top"]),
     "kaserne":   dict(w=330, h=104, roof="flat", rise=32,
                       orn=["door", "windows_wide", "banner_side"]),
+    # gilde      Turm mit schwebender Kristallkugel (It. 100)
+    "gilde":     dict(w=190, h=140, tower=True, roof=None,
+                      orn=["door_small", "windows_guild", "orb"]),
     "spaeher":   dict(custom="scout", w=210, h=0, roof=None, orn=[]),
     "mauer":     dict(custom="wall", w=340, h=0, roof=None, orn=[]),
 }
+
+
+def orb(pal, h=140):
+    """Kristallkugel zwischen zwei Krallen ueber dem Turm (Gilde, It. 100)."""
+    top = GROUND_Y - h
+    cy = top - 34
+    out = []
+    for f in (-1, 1):
+        out.append(poly([(CX + f * 74, top + 6), (CX + f * 58, top + 14),
+                         (CX + f * 34, cy - 40)], pal["wood"], pal["line"], 2.0))
+    out.append('<circle cx="%.1f" cy="%.1f" r="42" fill="%s" opacity="0.28"/>'
+               % (CX, cy, pal["glow"]))
+    out.append('<circle cx="%.1f" cy="%.1f" r="30" fill="%s" stroke="%s" stroke-width="2"/>'
+               % (CX, cy, pal["glow"], pal["line"]))
+    out.append('<circle cx="%.1f" cy="%.1f" r="9" fill="#ffffff" opacity="0.8"/>'
+               % (CX - 10, cy - 11))
+    return "\n".join(out)
+
 
 CUSTOM = {"wall": wall_piece, "scout": scout_tower}
 
@@ -515,6 +536,8 @@ ORN = {
     "chimney": lambda p: chimney(p),
     "forge_glow": lambda p: forge_glow(p),
     "stall": lambda p: stall(p),
+    "windows_guild": lambda p: windows(p, rows=1, cols=1, w=26, h=36, spread=0, top=122),
+    "orb": lambda p: orb(p),
     "stable_fence": lambda p: stable_fence(p),
 }
 

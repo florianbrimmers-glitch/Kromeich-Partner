@@ -1,4 +1,4 @@
-"""Die neun Stadtgebaeude im Heroes-4-Stil, je Fraktion (It. 76).
+"""Die Stadtgebaeude im Heroes-4-Stil, je Fraktion (It. 76; Gilde It. 100).
 
 Benutzt den Baukasten city_kit.py. Jeder Bauplan bekommt den Stil der
 Fraktion (`STYLE`) und gibt eine Liste von Teilen zurueck; gen_city3d.py
@@ -460,6 +460,54 @@ def mauer(st, w):
     return out
 
 
+def gilde(st, w):
+    """Magiergilde (It. 100): achteckiger Turm mit Buecherei daneben, oben
+    KEIN Dach, sondern eine schwebende Kristallkugel zwischen Krallen. Daran
+    erkennt man sie - Wachturm und Kapelle haben auch einen Turm, aber keiner
+    traegt etwas Leuchtendes."""
+    r = w * 0.27
+    tx, h = w * 0.12, 1.22
+    out = [ck.cyl(r * 1.30, 0.07, st["wall_dark"], tx, 0, 0.0, verts=8),
+           ck.cyl(r * 1.08, h, st["wall"], tx, 0, 0.05, r_top=r * 0.80, verts=8)]
+    # Gesimse gliedern den Turm in drei Stockwerke - eins je Ausbaustufe.
+    for f in (0.36, 0.70):
+        out.append(ck.cyl(r * (1.12 - 0.28 * f), 0.045, st["wall_dark"], tx, 0,
+                          0.05 + h * f, verts=8))
+    for f, ww in ((0.44, 0.09), (0.78, 0.08)):
+        yf = -r * (1.04 - 0.26 * f) * 0.97
+        out += ck.window(tx, yf, 0.05 + h * f, ww, 0.15, st["frame"], st["glow"],
+                         arched=True)
+    out += ck.door(tx, -r * 1.02, 0.06, 0.15, 0.22, st["frame"], st["door"],
+                   steps=st["wall_dark"])
+    # Plattform mit Krallen und Kugel.
+    top = 0.05 + h
+    out.append(ck.cyl(r * 1.12, 0.08, st["wall_dark"], tx, 0, top, r_top=r * 1.22, verts=8))
+    for k in range(4):
+        a = math.pi * (0.25 + 0.5 * k)
+        px, py = tx + math.cos(a) * r * 1.02, math.sin(a) * r * 1.02
+        out.append(bk.cone(0.045, 0.40, (px, py, top + 0.26), st["wall_dark"], verts=6))
+    # Zwei Kuppeln, Boden an Boden = eine glatte Kugel.
+    out.append(ck.dome(r * 0.62, st["glow"], tx, 0, top + 0.40, squash=1.0))
+    low = ck.dome(r * 0.62, st["glow"], 0, 0, 0, squash=1.0)
+    low.rotation_euler = (math.pi, 0, 0)
+    low.location = (tx, 0, top + 0.40)
+    out.append(low)
+    # Buecherei links daneben, mit Giebel zur Kamera.
+    bw, bd, bh = w * 0.42, w * 0.52, 0.42
+    bx = -w * 0.28
+    out.append(ck.plinth(bw, bd, 0.05, st["wall_dark"], bx, 0.03))
+    out.append(ck.block(bw, bd, bh, st["plaster"], bx, 0.03, 0.05))
+    out += ck.timber(bw, bd, bh, st["timber"], bx, 0.03, 0.05)
+    out += ck.window(bx, 0.03 - bd * 0.5, 0.22, 0.12, 0.16, st["frame"], st["glow"],
+                     arched=True)
+    out += ck.gable_roof(bw, bd, 0.05 + bh, 0.30 * st["steep"], st["roof"], st["ridge"],
+                         x=bx, y=0.03, along="y", row_col=st["rows"])
+    out += _extras(st, bw, bd, 0.5, bx, 0.03, n=1, seed=23)
+    if st["extra"] == "leaves":
+        out += ck.leaves(tx + r * 0.9, 0.05, 0.75, 0.15, LEAF, n=3, seed=29)
+    return out
+
+
 def _darker(hexstr, k=0.78):
     h = hexstr.lstrip("#")
     c = [int(h[i:i + 2], 16) for i in (0, 2, 4)]
@@ -467,4 +515,4 @@ def _darker(hexstr, k=0.78):
 
 
 BUILD = {f.__name__: f for f in (zitadelle, kapelle, wachturm, schmiede, reiterei,
-                                 markt, kaserne, spaeher, mauer)}
+                                 markt, kaserne, spaeher, mauer, gilde)}

@@ -74,8 +74,8 @@ func _init() -> void:
 	cs.open(ctx)
 
 	# 1) Layout geladen?
-	# Layout enthaelt alle Gebaeude-Hotspots inkl. mauer+zitadelle -> 9.
-	ok = _check(cs._layout.size() == 9, "Layout hat 9 Eintraege (ist %d)" % cs._layout.size()) and ok
+	# Layout enthaelt alle Gebaeude-Hotspots inkl. mauer+zitadelle+gilde -> 10.
+	ok = _check(cs._layout.size() == 10, "Layout hat 10 Eintraege (ist %d)" % cs._layout.size()) and ok
 
 	# 2) Hotspots berechnet?
 	var plots: Array = cs._compute_plots(cs._stage_rect())
@@ -280,7 +280,7 @@ func _test_assets_complete(cs) -> bool:
 	var f := FileAccess.open("res://data/city_layout.json", FileAccess.READ)
 	var raw: Variant = JSON.parse_string(f.get_as_text())
 	var ids: Array = (raw as Dictionary)["buildings"].keys()
-	ok = _check(ids.size() == 9, "9 Gebaeude-IDs im Layout (sind %d)" % ids.size()) and ok
+	ok = _check(ids.size() == 10, "10 Gebaeude-IDs im Layout (sind %d)" % ids.size()) and ok
 
 	var missing: Array = []
 	for fac in CityScreen.FACTION_DIRS:

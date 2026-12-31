@@ -46,7 +46,11 @@ const FIGHT_FROM := 1.3
 # It. 99: auf [2, 4]. Die Gegner verkaufen Ueberschuss am Markt und kaufen
 # damit Truppen; breit gemessen (12 Seeds) gewinnt der Test-Spieler noch 4, 5
 # und 7. Auf 4 siegt er, auf 2 wird er ueberrannt - beide Enden sind dabei.
-const SEEDS := [2, 4]
+#
+# It. 100: auf [2, 13]. Mit der Magiergilde (16 Karten: 3 Siege, 4 offen, 9
+# Niederlagen; der klueger marschierende Mess-Spieler steht 15 zu 9). 13
+# gewinnt er mit und ohne Gilde.
+const SEEDS := [2, 13]
 
 # Ein DRITTER Durchgang mit eingeschalteter raeumlicher Ansicht (It. 60).
 # Er beweist, was kein Standbild beweisen kann: dass sich das Spiel in 3D
@@ -387,7 +391,8 @@ func _manage_city(wm) -> void:
 	# Kosten und Voraussetzungen.
 	var blds: Array = wm.get("BUILDINGS")
 	for b in range(blds.size()):
-		wm.call("_buy_building", idx, b)
+		if String(blds[b]["id"]) != "gilde":
+			wm.call("_buy_building", idx, b)
 	# Rekrutieren: alles, was der Pool hergibt.
 	var city: Dictionary = (wm.get("_cities") as Array)[idx]
 	var pools: Dictionary = city.get("pools", {}) as Dictionary
@@ -400,6 +405,12 @@ func _manage_city(wm) -> void:
 			wm.call("_recruit_unit", idx, String(uid))
 			if int(pools[uid]) == had:
 				break
+	# Die Gilde (und ihr Ausbau) NACH den Truppen, mit dem, was uebrig ist
+	# (It. 100). Vor ihnen gekauft, kostete sie den Test-Spieler das Heer.
+	if (wm.get("_purse") as Wallet).get_amount("gold") >= 2500:
+		for b in range(blds.size()):
+			if String(blds[b]["id"]) == "gilde":
+				wm.call("_buy_building", idx, b)
 	# Held anwerben, wenn Gold und Platz da sind (M13b). Damit laeuft der
 	# Mehr-Helden-Pfad durch die ECHTE Zugkette - test_multi_hero prueft
 	# ihn nur isoliert. _on_hire_hero liest die Stadt aus _selected_city,

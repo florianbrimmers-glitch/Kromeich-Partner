@@ -43,6 +43,8 @@ const ART_EXTENSIONS := [".svg", ".png"]
 
 # Geraeusche (M11) ueber die statische Fassade, siehe SfxBus.gd.
 const Sound := preload("res://scripts/core/SfxBus.gd")
+const Guild := preload("res://scripts/core/Guild.gd")
+const Spells := preload("res://scripts/core/HeroSpells.gd")
 # Kreatur-Sprites und Kreatur-Werte fuer Rekrutier- und Garnisons-Panel
 # (It. 29). Dieselben 28 SVGs, die im Kampf auf dem Gitter stehen.
 const UnitArt := preload("res://scripts/core/UnitArt.gd")
@@ -759,7 +761,9 @@ func _plot_subline(def: Dictionary, is_built: bool, fid: int) -> String:
 		var cost: Dictionary = def.get("cost", {})
 		var missing: Array = _missing_requires(def)
 		if not missing.is_empty():
-			return "braucht " + " + ".join(missing)
+			var all: String = " + ".join(missing)
+			return "braucht " + (all if all.length() <= 18
+				else "%d Gebäude" % missing.size() if missing.size() > 1 else all)
 		# Der Preis steht im Baufenster. Hier zaehlt, WARUM es nicht geht.
 		var purse: Wallet = _wallet()
 		if purse == null or purse.can_afford(cost):
@@ -778,6 +782,8 @@ func _plot_subline(def: Dictionary, is_built: bool, fid: int) -> String:
 		for u in units:
 			parts.append("%s:%d" % [UnitType.short_of(String(u)), int(pools.get(u, 0))])
 		return " ".join(parts)
+	if bid == Guild.BUILDING:
+		return "Stufe %d von %d" % [Guild.level_of(_ctx.get("city", {})), Guild.MAX_LEVEL]
 	return "fertig"
 
 
@@ -955,6 +961,8 @@ func _act_on_plot(p: Dictionary) -> void:
 		_open_recruit_panel(bid)
 	elif bid == "markt":
 		_open_trade_panel()
+	elif bid == Guild.BUILDING:
+		_open_build_panel(bid)
 	else:
 		# Kein Militaergebaeude -> Effekt aus dem Plot-Dict zeigen, damit
 		# der Tap zumindest die Wirkung in der Statuszeile spiegelt.
@@ -1061,24 +1069,44 @@ func _refresh_build_panel() -> void:
 	if _build_panel == null or not _build_panel.visible:
 		return
 	var def: Dictionary = _building_def(_build_bid)
-	if def.is_empty() or _city_has(_build_bid):
+	var is_guild: bool = _build_bid == Guild.BUILDING
+	if def.is_empty() or (_city_has(_build_bid) and not is_guild):
 		_close_build_panel()
 		return
 	_build_title.text = String(def["name"])
+	_build_btn.text = "Bauen"
+	_build_btn.visible = true
 	for c in _build_box.get_children():
 		_build_box.remove_child(c)
 		c.queue_free()
+	if is_guild and _city_has(_build_bid):
+		_fill_guild()
+		return
 	var info: String = String(def.get("info", def.get("effect", "")))
 	if def.has("info_args"):
 		info = info % (def["info_args"] as Array)
 	_build_line(info, 28)
 	for uid in UnitType.units_for_building(_faction_id(), _build_bid):
 		_build_unit_row(String(uid))
+	if is_guild:
+		_guild_rows(0)
 
-	# Kosten einzeln und ausgeschrieben, mit dem eigenen Bestand daneben.
-	_build_line("Kosten", 28, Color(1.0, 0.85, 0.25))
+	var short: Array = _cost_rows(def.get("cost", {}), "Kosten")
+	var req: Array = []
+	for id in _missing_require_ids(def):
+		req.append(String(_building_def(id).get("name", String(id).capitalize())))
+	if not req.is_empty():
+		_build_line("Zuerst bauen: " + " und ".join(req), 28, BUILD_BAD)
+	_short_rows(short)
+	_build_btn.disabled = not req.is_empty() or not short.is_empty() \
+		or not bool(_ctx.get("own_city", true))
+
+
+# Kosten einzeln und ausgeschrieben, mit dem eigenen Bestand daneben. Gibt
+# zurueck, was fehlt.
+func _cost_rows(cost: Dictionary, head: String) -> Array:
+	_build_line(head, 28, Color(1.0, 0.85, 0.25))
 	var purse: Wallet = _wallet()
-	var cost: Dictionary = def.get("cost", {})
 	var short: Array = []
 	for res in Wallet.RESOURCE_IDS:
 		var need: int = int(cost.get(res, 0))
@@ -1089,18 +1117,61 @@ func _refresh_build_panel() -> void:
 			26, BUILD_OK if have >= need else BUILD_BAD)
 		if have < need:
 			short.append("%d %s" % [need - have, Wallet.display_name(res)])
+	return short
 
-	var req: Array = []
-	for id in _missing_require_ids(def):
-		req.append(String(_building_def(id).get("name", String(id).capitalize())))
-	if not req.is_empty():
-		_build_line("Zuerst bauen: " + " und ".join(req), 28, BUILD_BAD)
+
+func _short_rows(short: Array) -> void:
 	if not short.is_empty():
 		_build_line("Es fehlt: " + ", ".join(short), 28, BUILD_BAD)
 		_build_line("Rohstoffe bekommst du aus Minen und Vorräten auf der Karte oder durch Tausch am Markt.",
 			24)
-	_build_btn.disabled = not req.is_empty() or not short.is_empty() \
-		or not bool(_ctx.get("own_city", true))
+
+
+# --- Magiergilde (It. 100) ---
+# Stehende Gilde: was sie lehrt, was der Held davon kann, und der Ausbau.
+func _fill_guild() -> void:
+	var g: Dictionary = _ctx.get("guild", {})
+	var lv: int = int(g.get("level", 1))
+	_build_title.text += "  -  Stufe %d von %d" % [lv, int(g.get("max", 3))]
+	for i in range(lv):
+		_guild_rows(i)
+	if not bool(_ctx.get("hero_here", false)):
+		_build_line("Schick einen Helden her, dann lernt er diese Zauber.", 24)
+	var cost: Dictionary = g.get("next_cost", {})
+	_build_btn.visible = not cost.is_empty()
+	if cost.is_empty():
+		return
+	_build_btn.text = "Ausbauen"
+	var n: int = ((g["offers"] as Array)[lv] as Array).size()
+	var short: Array = _cost_rows(cost,
+		"Ausbau auf Stufe %d: %d stärkere Zauber" % [lv + 1, n])
+	_short_rows(short)
+	_build_btn.disabled = not short.is_empty() or not bool(_ctx.get("own_city", true))
+
+
+# Die Zauber einer Stufe, mit dem Stand des Helden dahinter.
+func _guild_rows(i: int) -> void:
+	var g: Dictionary = _ctx.get("guild", {})
+	var offers: Array = g.get("offers", [])
+	if i >= offers.size():
+		return
+	_build_line("Zauber der Stufe %d" % (i + 1), 28, Color(1.0, 0.85, 0.25))
+	for sid in offers[i]:
+		var s: String = String(sid)
+		var need: int = Guild.wisdom_needed(s)
+		var line: String = Spells.book_line(s, int(g.get("power", 1)))
+		if (g.get("known", []) as Array).has(s):
+			_build_line(line + "  (gelernt)", 24, BUILD_OK)
+		elif need > int(g.get("wisdom", 0)):
+			_build_line(line + "  (braucht Weisheit %s)" % ["", "I", "II", "III"][need],
+				24, BUILD_BAD)
+		else:
+			_build_line(line, 24)
+
+
+# Meldung, dass ein Held eben etwas gelernt hat.
+func show_lesson(note: String) -> void:
+	set_status(note)
 
 
 func _build_line(txt: String, fsize: int, col: Color = Color(0.95, 0.95, 0.98)) -> void:
@@ -1149,9 +1220,9 @@ func _build_build_panel() -> void:
 	panel.anchor_right = 0.5
 	panel.anchor_bottom = 0.5
 	panel.offset_left = -440
-	panel.offset_top = -500
+	panel.offset_top = -560
 	panel.offset_right = 440
-	panel.offset_bottom = 500
+	panel.offset_bottom = 560
 	add_child(panel)
 	_build_panel = panel
 

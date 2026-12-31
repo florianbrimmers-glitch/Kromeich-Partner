@@ -15,6 +15,7 @@ const NAMES := {
 	"spaeher":   ["Baumwacht", "Späher", "Krähennest", "Wolfspfad"],
 	"wachturm":  ["Elfenturm", "Wachturm", "Knochenturm", "Kriegsturm"],
 	"kapelle":   ["Mondschrein", "Kapelle", "Dunkler Altar", "Ahnentotem"],
+	"gilde":     ["Druidenzirkel", "Magiergilde", "Hexenturm", "Schamanenzelt"],
 	"mauer":     ["Dornenwall", "Stadtmauer", "Knochenwall", "Palisade"],
 }
 

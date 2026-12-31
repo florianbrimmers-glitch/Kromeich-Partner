@@ -1493,10 +1493,15 @@ func _open_spell_book() -> void:
 	head.add_theme_font_size_override("font_size", 34)
 	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(head)
-	for sid in _castable_spells():
+	# Mit der Magiergilde kennt ein Held bis zu 15 Kampfzauber (It. 100): die
+	# Knoepfe werden flacher, bis alle auf den Schirm passen.
+	var book: Array = _castable_spells()
+	var room: float = size.y - 280.0 - 70.0 - 118.0
+	var btn_h: float = clampf(room / maxf(1.0, book.size()) - 18.0, 64.0, 110.0)
+	for sid in book:
 		var spell_id: String = String(sid)
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(0, 110)
+		btn.custom_minimum_size = Vector2(0, btn_h)
 		btn.add_theme_font_size_override("font_size", 28)
 		btn.text = Spl.book_line(spell_id, _p_power)
 		btn.pressed.connect(_on_spell_chosen.bind(spell_id))

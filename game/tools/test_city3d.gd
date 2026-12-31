@@ -68,7 +68,7 @@ func _layout_ids() -> Array:
 	return (d["buildings"] as Dictionary).keys()
 
 
-# Neun Bauplaetze mal vier Fraktionen. Fehlt eines, faellt die Ansicht auf
+# Zehn Bauplaetze mal vier Fraktionen. Fehlt eines, faellt die Ansicht auf
 # das Geruest zurueck - eine fertige Stadt saehe dann teilweise unfertig
 # aus, und niemand wuerde nach einem fehlenden Modell suchen.
 func _test_every_plot_has_a_model() -> void:
@@ -365,7 +365,7 @@ func _test_screen_integration() -> void:
 		cs._handle_tap(stage.position + v.project_point(
 			v.plot_anchor(float(p2["lx"]), float(p2["ly"]))))
 		seen.append(String(cs._build_bid) if cs._build_panel.visible else "")
-	_check(open_ids.size() == 7 and seen == open_ids and _built.is_empty(),
+	_check(open_ids.size() == ids.size() - 2 and seen == open_ids and _built.is_empty(),
 		"Tipp in 3D oeffnet das passende Baufenster und kauft nichts (%s)" % str(seen))
 	cs._close_build_panel()
 

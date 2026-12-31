@@ -312,7 +312,9 @@ def make_scaffold():
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     layout = json.load(open(LAYOUT, encoding="utf-8"))
-    ids = list(layout["buildings"].keys())
+    # Die Gilde kam spaeter und liegt in einer eigenen Datei
+    # (gen_city_guild3d.py), damit city.glb unveraendert bleibt.
+    ids = [b for b in layout["buildings"].keys() if b != "gilde"]
     missing = [b for b in ids if b not in cb.RECIPES]
     if missing:
         raise SystemExit("Ohne Rezept: %s" % missing)

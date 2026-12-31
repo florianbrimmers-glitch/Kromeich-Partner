@@ -122,6 +122,11 @@ jobs:
           ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \
             --headless --path game/ --script tools/test_realm.gd
 
+      - name: Magiergilde (Angebot, Lernen, Ausbau, KI, Spielstand)
+        run: |
+          ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \
+            --headless --path game/ --script tools/test_guild.gd
+
       - name: Belagerungs-Tests (Mauer, Katapult, Turm)
         run: |
           ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \
