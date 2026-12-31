@@ -443,10 +443,13 @@ func refresh(ctx: Dictionary) -> void:
 			"pos": _cell_pos(cell2) + Vector3(off.x * CELL,
 				float(sd2.get("lift", 0.0)), off.y * CELL * ROW),
 			"flying": bool(sd2.get("flying", false)),
+			"fall": float(sd2.get("fall", -1.0)), "side": side,
 			"phase": float(hash3(cell2.x, cell2.y, side) % 100) * 0.0628,
 			"rot": FACING[side], "color": Color.WHITE,
 			"scale": Vector3.ONE * figure_scale(String(sd2.get("type", ""))),
 		})
+		if sd2.has("fall"):
+			continue
 		var rc: Color = SIDE_COLOR[side]
 		if bool(sd2.get("active", false)):
 			rc = ACTIVE_RING
@@ -485,12 +488,20 @@ func _breathe() -> void:
 			var w: float = sin(_clock * 2.1 + float(it["phase"]))
 			var sc: Vector3 = it["scale"]
 			var pos: Vector3 = it["pos"]
+			var turn := Basis(Vector3.UP, float(it["rot"]))
+			var fall: float = float(it["fall"])
+			if fall >= 0.0:
+				# Umkippen, vom Gegner weg, zum Schluss im Boden versinken.
+				w = 0.0
+				turn = Basis(Vector3.BACK, (1.0 if int(it["side"]) == 0 else -1.0)
+					* PI * 0.5 * fall * fall) * turn
+				pos.y -= 0.5 * pow(fall, 5.0)
 			if bool(it["flying"]):
 				pos.y += HOVER * (1.0 + w)
 			else:
 				sc.y *= 1.0 + BREATH * w
 			mmi.multimesh.set_instance_transform(i, Transform3D(
-				Basis(Vector3.UP, float(it["rot"])).scaled(sc), pos))
+				turn * Basis.from_scale(sc), pos))
 
 
 # Vergroesserung einer Figur im Kampf (siehe FIGURE_GROW). Oeffentlich, damit

@@ -47,6 +47,7 @@ func _init() -> void:
 	await _test_status_combat()
 	await _test_morale_combat()
 	await _test_ai_walks_around()
+	await _test_turn_bar()
 
 	# Abschluss-Marken (It. 31): jede _test*-Funktion setzt am Ende eine
 	# Marke. Ein Laufzeitfehler bricht in GDScript nur die betroffene
@@ -1016,3 +1017,116 @@ func _set_obstacles(bs, list: Array) -> void:
 	for o in list:
 		bs._obstacles.append({"pos": Vector2i(o[0], o[1]), "kind": o[2]})
 		bs._ob_map[Vector2i(o[0], o[1])] = o[2]
+
+
+# Zugfolge und Zugleiste (It. 105). Bis dahin verlor in jeder dritten Runde ein
+# Trupp seinen Zug: fiel einer, der schon dran war, rutschte die Liste vor.
+class OrderSpy extends TBS:
+	var acted: Dictionary = {}
+	var skipped: int = 0
+	var wrong: Array = []
+	var expect: Dictionary = {}
+	var last: String = ""
+
+	func _step() -> void:
+		_skip_fallen()
+		if not _finished and _active_slot < _turn_order.size():
+			var slot: Dictionary = _turn_order[_active_slot]
+			var who: String = "%d/%d" % [slot["side"], slot["idx"]]
+			acted[who] = true
+			var ahead: Array = _upcoming()
+			if int(ahead[0]["side"]) != int(slot["side"]) or int(ahead[0]["idx"]) != int(slot["idx"]):
+				wrong.append("Kopf")
+			# Der angekuendigte Naechste lebt noch: dann MUSS er es sein. Einzige
+			# Ausnahme: derselbe Trupp nochmal (Extrazug, oder der Letzte wartet).
+			if who != last and not expect.is_empty() and int(_stack_of(expect)["count"]) > 0 \
+					and (int(expect["side"]) != int(slot["side"]) or int(expect["idx"]) != int(slot["idx"])):
+				wrong.append("R%d" % _round)
+			expect = ahead[1] if ahead.size() > 1 else {}
+			last = who
+		super._step()
+
+	func _next_round() -> void:
+		for side in 2:
+			var arr: Array = _p_stacks if side == 0 else _e_stacks
+			for i in arr.size():
+				if int(arr[i]["count"]) > 0 and not acted.has("%d/%d" % [side, i]):
+					skipped += 1
+		acted.clear()
+		super._next_round()
+
+
+func _test_turn_bar() -> void:
+	print("== Zugfolge ==")
+	var skipped: int = 0
+	var wrong: Array = []
+	var rounds: int = 0
+	var ids: Array = UnitType.all_ids()
+	for n in 25:
+		var bs := OrderSpy.new()
+		bs.fx_speed = 0.0
+		root.add_child(bs)
+		await process_frame
+		var r := RandomNumberGenerator.new()
+		r.seed = n
+		var sides: Array = [[], []]
+		for i in 10:
+			(sides[i % 2] as Array).append({"type": ids[r.randi() % ids.size()], "count": r.randi_range(3, 20)})
+		bs.set_battle({"player_stacks": sides[0], "enemy_stacks": sides[1], "seed": n, "terrain_id": 0})
+		for k in 300:
+			if bs._finished:
+				break
+			_tap_any_foe(bs)
+		skipped += bs.skipped
+		wrong += bs.wrong
+		rounds += bs._round
+		bs.queue_free()
+	_check(rounds > 60, "genug Runden gespielt (%d)" % rounds)
+	_check(skipped == 0, "niemand verliert seinen Zug (%d uebersprungen)" % skipped)
+	_check(wrong.is_empty(), "die Leiste sagt den Naechsten richtig voraus (%s)" % str(wrong))
+
+	var b = TBS.new()
+	b.fx_speed = 0.0
+	root.add_child(b)
+	await process_frame
+	b.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	b.size = Vector2(DEVICE_W, DEVICE_H)
+	await process_frame
+	var many: Array = []
+	for i in 7:
+		many.append({"type": ids[i], "count": 100 + i})
+	b.set_battle({"player_stacks": many, "enemy_stacks": many, "seed": 3, "terrain_id": 0})
+	await process_frame
+	var bar: Control = b._turn_bar
+	var lay: Array = bar.layout()
+	_check(lay.size() >= 9 and (lay[-1]["rect"] as Rect2).end.x <= bar.size.x,
+		"%d Bilder passen in die Leiste" % lay.size())
+	_check(not bar.get_rect().intersects(b._grid_area.get_rect())
+		and not bar.get_rect().intersects(b._view3d_btn.get_rect()), "sie verdeckt weder Feld noch Knopf")
+	var ev := InputEventMouseButton.new()
+	ev.pressed = true
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.position = (lay[3]["rect"] as Rect2).get_center()
+	var slot_before: int = b._active_slot
+	bar._gui_input(ev)
+	_check(b._log[-1].contains(UnitType.name_of(String(lay[3]["entry"]["type"])))
+		and b._active_slot == slot_before, "ein Tipp nennt die Werte und kostet keinen Zug")
+	b.queue_free()
+	await process_frame
+	_done.append("_test_turn_bar")
+
+
+func _tap_any_foe(bs) -> void:
+	for es in bs._e_stacks:
+		if int(es["count"]) <= 0:
+			continue
+		var before: Array = [bs._active_slot, bs._round, int(es["count"]), int(es["top_hp"])]
+		var ev := InputEventMouseButton.new()
+		ev.pressed = true
+		ev.button_index = MOUSE_BUTTON_LEFT
+		var g: Array = bs._geom()
+		ev.position = bs._cell_center(Vector2i(es["pos"]), g[0], float(g[1]))
+		bs._on_grid_input(ev)
+		if bs._finished or before != [bs._active_slot, bs._round, int(es["count"]), int(es["top_hp"])]:
+			return
+	bs._on_wait()

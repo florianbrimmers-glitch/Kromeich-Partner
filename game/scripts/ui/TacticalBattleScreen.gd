@@ -116,6 +116,7 @@ const BTN_SLOTS := 4
 # liest dasselbe Modell ueber _field3d_ctx(); Kampfmathematik,
 # Zugreihenfolge und Balance sind davon nicht beruehrt.
 const GLog := preload("res://scripts/core/GameLog.gd")
+const TurnBar := preload("res://scripts/ui/TurnBar.gd")
 const Field3D := preload("res://scripts/ui/BattleField3D.gd")
 
 var _view3d_btn: Button
@@ -203,6 +204,7 @@ var _terrain_id: int = 0
 
 var _grid_area: Control
 var _info_lbl: Label
+var _turn_bar: TurnBar
 var _action_lbl: Label
 var _wait_btn: Button
 var _flee_btn: Button
@@ -575,35 +577,76 @@ func _tactics_tap(cell: Vector2i) -> void:
 
 
 func _rebuild_order() -> void:
-	# HoMM-aehnliches Warten: Stacks, die gewartet haben, rutschen ans
-	# Ende der Reihenfolge und ziehen erst, nachdem alle Nicht-Warter
-	# dran waren. Innerhalb jeder Gruppe weiter nach Initiative sortiert.
-	var normal: Array = []
-	var waiters: Array = []
-	for i in range(_p_stacks.size()):
-		if int(_p_stacks[i]["count"]) <= 0:
-			continue
-		var e := {"side": 0, "idx": i,
-			"speed": UnitType.speed_of(String(_p_stacks[i]["type"])),
-			"waited": bool(_p_stacks[i].get("waited", false))}
-		if bool(e["waited"]):
-			waiters.append(e)
-		else:
-			normal.append(e)
-	for i in range(_e_stacks.size()):
-		if int(_e_stacks[i]["count"]) <= 0:
-			continue
-		var e2 := {"side": 1, "idx": i,
-			"speed": UnitType.speed_of(String(_e_stacks[i]["type"])),
-			"waited": bool(_e_stacks[i].get("waited", false))}
-		if bool(e2["waited"]):
-			waiters.append(e2)
-		else:
-			normal.append(e2)
-	var by_speed := func(a, b): return int(a["speed"]) > int(b["speed"])
-	normal.sort_custom(by_speed)
-	waiters.sort_custom(by_speed)
-	_turn_order = normal + waiters
+	_turn_order = _order(false)
+
+
+# HoMM-aehnliches Warten: Stacks, die gewartet haben, rutschen ans Ende der
+# Reihenfolge und ziehen erst, nachdem alle Nicht-Warter dran waren.
+# Innerhalb jeder Gruppe nach Tempo, bei Gleichstand der Spieler zuerst.
+#
+# GEFALLENE BLEIBEN IN DER LISTE (It. 105), _skip_fallen uebergeht sie.
+# Vorher flogen sie mitten in der Runde heraus: alle dahinter rutschten einen
+# Platz vor, _active_slot aber nicht - fiel ein Trupp, der schon dran war,
+# verlor ein anderer seinen Zug. Gemessen 93 von rund 2000 Zuegen.
+#
+# `next_round`: die Reihenfolge der kommenden Runde, dort wartet noch keiner.
+func _order(next_round: bool) -> Array:
+	var out: Array = []
+	for side in 2:
+		var arr: Array = _p_stacks if side == 0 else _e_stacks
+		for i in range(arr.size()):
+			out.append({"side": side, "idx": i,
+				"speed": UnitType.speed_of(String(arr[i]["type"])),
+				"waited": not next_round and bool(arr[i].get("waited", false))})
+	out.sort_custom(func(a, b) -> bool:
+		if a["waited"] != b["waited"]:
+			return bool(b["waited"])
+		if a["speed"] != b["speed"]:
+			return int(a["speed"]) > int(b["speed"])
+		if a["side"] != b["side"]:
+			return int(a["side"]) < int(b["side"])
+		return int(a["idx"]) < int(b["idx"]))
+	return out
+
+
+func _stack_of(slot: Dictionary) -> Dictionary:
+	return (_p_stacks if int(slot["side"]) == 0 else _e_stacks)[int(slot["idx"])]
+
+
+func _skip_fallen() -> void:
+	while _active_slot < _turn_order.size() \
+			and int(_stack_of(_turn_order[_active_slot])["count"]) <= 0:
+		_active_slot += 1
+
+
+# Wer kommt dran? Rest dieser Runde, dann die naechste. Fuer die Zugleiste.
+# Nicht vorhersehbar und deshalb nicht drin: Extrazug und Aussetzer durch
+# Moral, und wer sich noch entschliesst zu warten.
+func _upcoming() -> Array:
+	var out: Array = []
+	for part in [[_turn_order.slice(_active_slot), _round], [_order(true), _round + 1]]:
+		for slot in part[0]:
+			var s: Dictionary = _stack_of(slot)
+			if int(s["count"]) > 0:
+				out.append({"side": int(slot["side"]), "idx": int(slot["idx"]),
+					"type": String(s["type"]), "count": int(s["count"]),
+					"round": int(part[1]), "blocked": int(part[1]) == _round and Fx.blocks_turn(s)})
+	return out
+
+
+func _refresh_turn_bar() -> void:
+	if _turn_bar != null and not _finished:
+		_turn_bar.show_order(_upcoming(), fx_speed > 0.0)
+
+
+# Tipp auf ein Bild der Leiste: Werte unten, und auf dem Feld zeigen, wer es ist.
+func _on_turn_bar_tap(entry: Dictionary) -> void:
+	var s: Dictionary = _stack_of(entry)
+	if int(s["count"]) <= 0:
+		return
+	_set_action(_describe_stack(s))
+	Vfx.popup(_fx, Vector2i(s["pos"]), UnitType.name_of(String(s["type"])), Color(1.0, 0.88, 0.45))
+	_grid_area.queue_redraw()
 
 
 func _active_stack() -> Dictionary:
@@ -620,12 +663,11 @@ func _active_stack() -> Dictionary:
 func _step() -> void:
 	if _finished:
 		return
-	if _turn_order.is_empty():
-		_next_round()
-		return
+	_skip_fallen()
 	if _active_slot >= _turn_order.size():
 		_next_round()
 		return
+	_refresh_turn_bar()
 	var slot: Dictionary = _turn_order[_active_slot]
 	# Betaeubte/geblendete Stacks verlieren ihren Zug (M6b Teil 2) -
 	# gilt fuer beide Seiten, damit die Regel symmetrisch bleibt.
@@ -787,6 +829,7 @@ func _regenerate(stack: Dictionary) -> void:
 # KI-Zuegen zusaetzlich die Mindestpause ein.
 func _advance() -> void:
 	_active_slot += 1
+	_skip_fallen()
 	if _active_slot >= _turn_order.size():
 		_wait_for_fx(_next_round)
 		return
@@ -952,28 +995,29 @@ func _build_ui() -> void:
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
-	# Kopfzeile schlank halten: Titel und Info in einer Zeile. Frueher
-	# frassen Titel (70 px), Info (70 px) und ein 5-zeiliges Log (140 px)
-	# zusammen 330 px, waehrend unter dem Gitter Platz frei blieb.
-	var title := Label.new()
-	title.text = "KAMPF"
-	title.theme_type_variation = "TitleLabel"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	title.offset_top = 20.0
-	title.offset_bottom = 70.0
-	title.add_theme_font_size_override("font_size", 36)
-	title.add_theme_color_override("font_color", Color(0.95, 0.85, 0.40))
-	add_child(title)
-
+	# Kopfzeile schlank halten: Info-Zeile, darunter die Zugleiste. Die
+	# Ueberschrift "KAMPF" hat ihr Platz gemacht (It. 105) - dass gekaempft
+	# wird, sieht man.
 	_info_lbl = Label.new()
-	_info_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_info_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_info_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_info_lbl.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_info_lbl.offset_top = 68.0
-	_info_lbl.offset_bottom = 118.0
+	_info_lbl.offset_left = 24.0
+	_info_lbl.offset_right = -130.0
+	_info_lbl.offset_top = 16.0
+	_info_lbl.offset_bottom = 74.0
 	_info_lbl.add_theme_font_size_override("font_size", 26)
 	_info_lbl.add_theme_color_override("font_color", Color(0.9, 0.92, 0.96))
 	add_child(_info_lbl)
+
+	_turn_bar = TurnBar.new()
+	_turn_bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_turn_bar.offset_left = 20.0
+	_turn_bar.offset_right = -20.0
+	_turn_bar.offset_top = 84.0
+	_turn_bar.offset_bottom = 192.0
+	_turn_bar.tapped.connect(_on_turn_bar_tap)
+	add_child(_turn_bar)
 
 	# Kampf-Log UNTER das Gitter, in die frueher leere Zone ueber den
 	# Buttons. Drei Zeilen reichen fuer den Verlauf einer Runde.
@@ -1014,7 +1058,7 @@ func _build_ui() -> void:
 	_grid_area.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_grid_area.offset_left = 20.0
 	_grid_area.offset_right = -20.0
-	_grid_area.offset_top = 125.0
+	_grid_area.offset_top = 204.0
 	_grid_area.offset_bottom = -310.0
 	_grid_area.mouse_filter = Control.MOUSE_FILTER_STOP
 	_grid_area.draw.connect(_draw_grid)
@@ -1168,6 +1212,11 @@ func _field3d_ctx() -> Dictionary:
 				"lift": _stack_hop(pos),
 				"flying": UnitType.has_ability(String(sd["type"]), "flying"),
 			})
+	# Wer gerade faellt, steht nicht mehr in den Listen - die Figur kippt aber
+	# noch um. Wartet der Effekt auf den Treffer, steht sie solange still.
+	for e in Vfx.of_kind(_fx, Vfx.DEATH):
+		stacks.append({"pos": Vector2i(e["at"]), "type": String(e["uid"]),
+			"side": int(e["side"]), "fall": Vfx.progress(e)})
 	var obst: Array = []
 	for ob in _obstacles:
 		var od: Dictionary = ob as Dictionary
@@ -1847,7 +1896,9 @@ func _draw_effects(o: Vector2, c: float) -> void:
 					_grid_area.draw_circle(pt, c * 0.06,
 						Color(0.55, 1.0, 0.62, (1.0 - t) * 0.85))
 			Vfx.DEATH:
-				_draw_death(e, o, c, t)
+				# In 3D kippt die Figur selbst um (_field3d_ctx, It. 105).
+				if not (_field3d_on and _field3d != null):
+					_draw_death(e, o, c, t)
 			Vfx.WALL_BREAK:
 				var wc: Vector2 = _cell_center(Vector2i(e["at"]), o, c)
 				# Truemmer fallen auseinander und nach unten.
@@ -2191,12 +2242,14 @@ func _refresh() -> void:
 	_info_lbl.text = "%s %d (%s)  vs  %s %d   Runde %d" % [
 		_player_name, p_sum, Mor.status_text(_p_morale, _p_luck),
 		_enemy_name, e_sum, _round]
+	_refresh_turn_bar()
 	if _grid_area != null:
 		_grid_area.queue_redraw()
 
 
 func _set_action(txt: String) -> void:
 	GLog.detail("R%d %s" % [_round, txt])
+	_refresh_turn_bar()
 	_log.append(txt)
 	if _log.size() > LOG_LINES:
 		_log = _log.slice(_log.size() - LOG_LINES)
