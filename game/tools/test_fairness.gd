@@ -178,6 +178,9 @@ func _test_guards() -> void:
 	var c: Dictionary = _own_city(wm, Vector2i(10, 10), all, {uid: 30})
 	var eh = wm._enemies[0]["hero"]
 	eh.wallet.set_amount("gold", 5000)
+	# Kein Ueberschuss: sonst verkauft sie ihn erst am Markt (It. 99).
+	eh.wallet.set_amount("wood", 0)
+	eh.wallet.set_amount("ore", 0)
 	wm._ai_spend(0)
 	var worth: int = wm._threat_gold(c["garrison_army"])
 	var want: int = wm._threat_gold(eh.army) * int(wm.AI_GUARD_PCT) / 100

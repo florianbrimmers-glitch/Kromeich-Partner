@@ -785,7 +785,8 @@ func _plot_subline(def: Dictionary, is_built: bool, fid: int) -> String:
 # Reiterei UND Mauer) und die noch fehlenden als Anzeige-Namen liefern.
 func _missing_requires(def: Dictionary) -> Array:
 	return _missing_require_ids(def).map(
-		func(r: Variant) -> String: return String(r).capitalize())
+		func(r: Variant) -> String: return String(
+			_building_def(String(r)).get("name", String(r).capitalize())))
 
 
 func _missing_require_ids(def: Dictionary) -> Array:
@@ -1243,7 +1244,7 @@ func _build_trade_panel() -> void:
 	panel.add_child(vb)
 
 	var title := Label.new()
-	title.text = "Markt - Tauschhandel"
+	title.text = "%s: Tauschhandel" % String(_building_def("markt").get("name", "Markt"))
 	title.add_theme_font_size_override("font_size", 40)
 	vb.add_child(title)
 

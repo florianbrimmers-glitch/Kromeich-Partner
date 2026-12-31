@@ -38,6 +38,7 @@ const ManualPanel := preload("res://scripts/ui/ManualPanel.gd")
 const TBS := preload("res://scripts/ui/TacticalBattleScreen.gd")
 const Abil := preload("res://scripts/core/Abilities.gd")
 const AiPlan := preload("res://scripts/core/AiPlan.gd")
+const BldNames := preload("res://scripts/core/BuildingNames.gd")
 
 # Weltkarten-Screen. Rendert eine deterministische Zufallskarte per
 # _draw() und erlaubt den Helden per Tap zu bewegen. Dijkstra berechnet
@@ -296,6 +297,10 @@ const RARE_RESOURCES := ["mercury", "sulfur", "crystal", "gems"]
 # Tagesertrag je Minen-Ressource.
 const MINE_YIELD := {"gold": MINE_GOLD_PER_TURN, "wood": 2, "ore": 2,
 	"mercury": 1, "sulfur": 1, "crystal": 1, "gems": 1}
+# Vor jeder Startburg (It. 99): erst in der Naehe suchen, dann weiter weg.
+const HOME_MINES := ["wood", "ore"]
+const HOME_MINE_MIN := 3
+const HOME_MINE_REACH := [6, 9, 14]
 # Tint-Farben fuer Haufen-Sprites und UI-Akzente je Ressource.
 const RESOURCE_COLORS := {
 	"gold": Color(1.0, 0.85, 0.3), "wood": Color(0.65, 0.45, 0.25),
@@ -406,14 +411,24 @@ const CITY_ALARM_RADIUS := 10
 # Stadtwache der KI (It. 96): je Stadt so viel Prozent vom Goldwert ihres
 # Helden. Sie kauft sie wie der Spieler aus der Ferne in die Garnison.
 const AI_GUARD_PCT := 25
-# So lange lassen die Gegner einander in Ruhe (It. 96). Vorher rieben sie
-# sich in der ersten Woche gegenseitig auf - an Tag 5 stand oft schon einer
-# von dreien ohne Held und Stadt da, und dem Spieler blieb kein Gegner.
-const AI_RIVAL_TRUCE_DAYS := 21
+# So lange lassen die Gegner einander in Ruhe. Ganz ohne Frist rieben sie
+# sich in Woche 1 gegenseitig auf; mit 21 Tagen (It. 96) sah man sie nie
+# kaempfen. Jetzt eine Woche, wie die Schonfrist des Spielers (It. 99).
+const AI_RIVAL_TRUCE_DAYS := 7
+# Bis dahin nimmt kein Gegner einem anderen die LETZTE Stadt: sie schwaechen
+# sich, aber keiner scheidet aus, bevor der Spieler ihm begegnet ist.
+const AI_RIVAL_SPARE_DAYS := 21
 # Erst Truppen, dann Bequemlichkeit: Bauten ohne Truppen kommen dran, wenn
 # danach noch so viel Gold uebrig bleibt.
 const AI_LUXURY_RESERVE := 1500
 const AI_LUXURY := ["spaeher", "mauer", "zitadelle"]
+# Rohstoffe, die sie beim Verkaufen behaelt (It. 99), und was ihr bleibt,
+# wenn sie dringend einen neuen Helden braucht.
+const AI_KEEP_RAW := {"wood": 12, "ore": 12, "rare": 4}
+const AI_KEEP_BROKE := {"wood": 3, "ore": 3, "rare": 0}
+# Weitere Truppen-Gebaeude erst, wenn der Vorrat unter diesen Goldwert sinkt.
+const AI_MORE_TROOPS := ["schmiede", "reiterei", "zitadelle"]
+const AI_TROOP_STOCK := 6000
 # Hoechstens so viele Ziele am Tag (It. 96) - die Schritte sind fast immer
 # vorher alle; die Grenze ist nur der Notausgang aus der Schleife.
 const AI_LEGS_PER_DAY := 8
@@ -664,6 +679,7 @@ var _no_city_since: int = -1
 var _enemies: Array = []
 # Was der Spieler nach der Gegnerphase als Erstes wissen muss.
 var _turn_alarm: String = ""
+var _turn_rumor: String = ""
 var _hero_bar: VBoxContainer = null
 # Parallel zu _enemies: wo der SPIELER jede KI zuletzt gesichtet hat.
 # {pos: Vector2i, turn: int}. pos.x < 0 = nie gesehen.
@@ -1286,6 +1302,7 @@ func _start(seed_value: int, requested_faction: int = -1, ridges: bool = true) -
 	# Tore, Passwaechter und Schluesselmeister (It. 82).
 	_place_pass_content(passes, seed_value)
 	_link_land(tiles)
+	_place_home_mines(seed_value)
 
 	_turn_number = 0
 	_init_fog_arrays()
@@ -1423,6 +1440,84 @@ func _link_land(tiles: Array) -> void:
 	var closed: Dictionary = _ridge_cells.duplicate()
 	closed.merge(_gate_map())
 	MapLink.connect_all(tiles, MAP_WIDTH, MAP_HEIGHT, must, closed)
+
+
+# Saegewerk und Erzgrube vor JEDER Startburg (It. 99), wie in Heroes. Bis
+# dahin lagen sechs Minen irgendwo auf der Karte: das eine Saegewerk war oft
+# ein Dutzend Felder weit weg, und dem Spieler fehlten Minen ganz.
+#
+# EIGENER Wuerfel und nach allem anderen: Karten behalten ihre uebrige Folge.
+func _place_home_mines(seed_value: int) -> void:
+	var rr := DeterministicRng.new(seed_value * 67 + 5)
+	var tiles: Array = _map["tiles"]
+	var closed: Dictionary = _gate_map()
+	for m in _monsters:
+		closed[Vector2i(m["pos"])] = true
+	for c in _cities:
+		if int(c["owner"]) == OWNER_NEUTRAL:
+			continue
+		# Erst Plaetze ohne Kampf auf dem Weg. Ist eine Burg von Monstern
+		# umstellt, zaehlt der Weg an ihnen vorbei: lieber eine Mine hinter
+		# einer Wache als gar keine.
+		# Zuletzt darf sie auch auf rauhem Boden stehen.
+		var past: Dictionary = _steps_from(Vector2i(c["pos"]), tiles, _gate_map())
+		var ways: Array = [[_steps_from(Vector2i(c["pos"]), tiles, closed), false],
+			[past, false], [past, true]]
+		for res in HOME_MINES:
+			var spots: Array = []
+			for way in ways:
+				var steps: Dictionary = way[0]
+				for reach in HOME_MINE_REACH:
+					for cell in steps.keys():
+						var d: int = int(steps[cell])
+						if d >= HOME_MINE_MIN and d <= int(reach) \
+								and _monster_at(cell) < 0 and _mine_fits(cell, tiles, bool(way[1])):
+							spots.append(cell)
+					if not spots.is_empty():
+						break
+				if not spots.is_empty():
+					break
+			if spots.is_empty():
+				continue
+			spots.sort()
+			_objects.append({
+				"pos": spots[rr.next_int(0, spots.size() - 1)],
+				"kind": OBJECT_MINE, "owner": OWNER_NEUTRAL,
+				"guard": 0, "guard_unit": "",
+				"gold": int(MINE_YIELD[res]), "resource": String(res), "amount": 0,
+			})
+
+
+# Schritte zu Fuss (ohne Gelaendekosten) von einem Feld aus.
+func _steps_from(start: Vector2i, tiles: Array, closed: Dictionary) -> Dictionary:
+	var out: Dictionary = {start: 0}
+	var queue: Array = [start]
+	while not queue.is_empty():
+		var p: Vector2i = queue.pop_front()
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var q: Vector2i = p + d
+			if q.x < 0 or q.y < 0 or q.x >= MAP_WIDTH or q.y >= MAP_HEIGHT \
+					or out.has(q) or closed.has(q) \
+					or Move.step_cost(int(tiles[q.y * MAP_WIDTH + q.x])) <= 0:
+				continue
+			out[q] = int(out[p]) + 1
+			queue.append(q)
+	return out
+
+
+func _mine_fits(cell: Vector2i, tiles: Array, rough: bool = false) -> bool:
+	var t: int = int(tiles[cell.y * MAP_WIDTH + cell.x])
+	if (t != 0 and t != 1 and not rough) or _pass_tiles.has(cell):
+		return false
+	for o in _objects:
+		var op: Vector2i = o["pos"]
+		if absi(op.x - cell.x) + absi(op.y - cell.y) < 2:
+			return false
+	for c in _cities:
+		var cp: Vector2i = c["pos"]
+		if absi(cp.x - cell.x) + absi(cp.y - cell.y) < 2:
+			return false
+	return true
 
 
 # Zone eines Feldes: 0 oberhalb des ersten Riegels, 1 dazwischen, 2 unten.
@@ -2317,6 +2412,11 @@ func _draw_map() -> void:
 			_map_area.draw_string(mfont, op2 + Vector2(2, 2), otxt, HORIZONTAL_ALIGNMENT_CENTER, -1, osize, Color(0, 0, 0, 0.8))
 			_map_area.draw_string(mfont, op2, otxt, HORIZONTAL_ALIGNMENT_CENTER, -1, osize, ocol)
 
+	var tags2d: Dictionary = _mine_tags()
+	for tcell in tags2d.keys():
+		_draw_mine_tag(mfont, origin + (Vector2(tcell) + Vector2(0.5, 0.78)) * _tile_size,
+			tags2d[tcell], _tile_size)
+
 	# ALLE eigenen Helden zeichnen (M13a). Der aktive bekommt den gelben
 	# Ring - ohne ihn waere bei mehreren Helden nicht zu sehen, wen ein Tap
 	# bewegt. Die inaktiven werden leicht abgedunkelt.
@@ -2977,16 +3077,17 @@ func _handle_tap(pos: Vector2) -> void:
 	var target_city_idx: int = _city_at(target)
 	# Eigene Stadt:
 	#   - Held steht drauf            -> Panel oeffnen
-	#   - Stadt ausser MP-Reichweite  -> Panel oeffnen (Remote-Management)
-	#   - Stadt in MP-Reichweite      -> unten normale Lauf-Logik
-	# So blockiert das Panel nicht das Hinlaufen, wenn eine eigene Stadt
-	# gerade erreichbar ist (HoMM3-Flow: erst hinlaufen, naechster Tap
-	# oeffnet dann die Stadt).
+	#   - es fuehrt kein Weg hin      -> Panel oeffnen
+	#   - sonst                       -> unten normale Lauf-Logik
+	# Bis It. 98 ging das Panel auch auf, wenn die Schritte HEUTE nicht
+	# reichten: der Spieler wollte heimlaufen und stand im Baufenster. Aus
+	# der Ferne oeffnet jetzt der Knopf in der Auskunft (It. 99).
 	if target_city_idx >= 0 and int(_cities[target_city_idx]["owner"]) == OWNER_HERO:
 		if target == _hero.position:
 			_show_city(target_city_idx)
 			return
-		var reachable: bool = _costs.has(target) and int(_costs[target]) <= _hero.mp
+		var reachable: bool = _costs.has(target) \
+			and (plan_first or int(_costs[target]) <= _hero.mp)
 		if not reachable:
 			_show_city(target_city_idx)
 			return
@@ -3172,6 +3273,8 @@ func _arrive(target: Vector2i, cost: int, target_city_idx: int) -> void:
 
 var _info_panel: PanelContainer
 var _info_title: Label
+var _info_city_btn: Button
+var _info_cell := Vector2i(-1, -1)
 var _info_body: VBoxContainer
 
 
@@ -3200,8 +3303,28 @@ func _build_info_panel() -> void:
 	_info_body = VBoxContainer.new()
 	_info_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(_info_body)
+	# Eigene Stadt aus der Ferne verwalten, ohne hinzulaufen (It. 99).
+	_info_city_btn = Button.new()
+	_info_city_btn.name = "StadtOeffnen"
+	_info_city_btn.text = "Stadt öffnen"
+	_info_city_btn.visible = false
+	_info_city_btn.custom_minimum_size = Vector2(0, 88)
+	_info_city_btn.add_theme_font_size_override("font_size", 30)
+	_info_city_btn.pressed.connect(_on_info_city)
+	vb.add_child(_info_city_btn)
 	add_child(p)
 	_info_panel = p
+
+
+func _on_info_city() -> void:
+	if _modal_open() or _enemy_skip() or not _walk_settled():
+		return
+	var ci: int = _city_at(_info_cell)
+	if ci < 0 or int(_cities[ci]["owner"]) != OWNER_HERO:
+		return
+	_plan_clear()
+	Sound.play("ui_tap")
+	_show_city(ci)
 
 
 func _hide_info() -> void:
@@ -3217,6 +3340,9 @@ func _show_info(cell: Vector2i) -> void:
 		_hide_info()
 		return
 	_info_title.text = String(info["title"])
+	_info_cell = cell
+	var own_city: int = _city_at(cell)
+	_info_city_btn.visible = own_city >= 0 and int(_cities[own_city]["owner"]) == OWNER_HERO
 	for c in _info_body.get_children():
 		_info_body.remove_child(c)
 		c.queue_free()
@@ -4927,7 +5053,12 @@ func _show_victory_panel() -> void:
 		(vb.get_node("Sub") as Label).text = "Alle Gegner besiegt"
 		var stats := vb.get_node_or_null("Stats") as Label
 		if stats != null:
-			stats.text = _hero_stats_text()
+			var best: int = _active_hero
+			for hi in range(_heroes.size()):
+				if best < 0 or (_heroes[hi] as Hero).level > (_heroes[best] as Hero).level:
+					best = hi
+			_active_hero = best
+			stats.text = "%s\n%s" % [_calendar_long(), _hero_stats_text()]
 	_victory_panel.visible = true
 
 
@@ -5751,6 +5882,11 @@ func _draw_map3d_labels() -> void:
 	if px <= 1.0:
 		return
 	var labels: Dictionary = _guard_labels()
+	var tags: Dictionary = _mine_tags()
+	for cell in tags.keys():
+		var foot: Vector2 = _map3d.project_cell(cell as Vector2i, 0.0) \
+			+ Vector2(0.0, px * 0.40)
+		_draw_mine_tag(font, foot, tags[cell], px)
 	for cell in labels.keys():
 		var e: Dictionary = labels[cell]
 		var size: int = int(maxf(14.0, px * float(e["frac"])))
@@ -5758,6 +5894,10 @@ func _draw_map3d_labels() -> void:
 		var sz: Vector2 = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER,
 			-1, size)
 		var ctr: Vector2 = _map3d.project_cell(cell as Vector2i, 0.0)
+		# Bei Minen an die Ecke: mitten darauf verdeckte die Zahl genau das,
+		# woran man die Mine erkennt (It. 99).
+		if tags.has(cell):
+			ctr += Vector2(px * 0.38, -px * 0.42)
 		# DUNKLER TRAEGER HINTER DER ZAHL. In 2D sitzt sie auf einer grauen
 		# Scheibe mit farbigem Ring aussenherum; in 3D IST die Scheibe die
 		# Bedrohungsfarbe, und eine gelbe Zahl auf gelber Scheibe war
@@ -5769,6 +5909,36 @@ func _draw_map3d_labels() -> void:
 		var at: Vector2 = ctr + Vector2(-sz.x * 0.5, sz.y * 0.32)
 		_map_area.draw_string(font, at, txt, HORIZONTAL_ALIGNMENT_CENTER, -1,
 			size, e["color"] as Color)
+
+
+# Namensschilder der Minen (It. 99): was es ist und wem es gehoert. Die
+# Fahne fehlte in der raeumlichen Ansicht ganz.
+func _mine_tags() -> Dictionary:
+	var out: Dictionary = {}
+	for o in _objects:
+		var od: Dictionary = o as Dictionary
+		if int(od["kind"]) != OBJECT_MINE \
+				or _fog_get(_fog_player, Vector2i(od["pos"])) == FOG_HIDDEN:
+			continue
+		var owner: int = int(od.get("owner", OWNER_NEUTRAL))
+		out[Vector2i(od["pos"])] = {
+			"text": MapObj.mine_name(String(od.get("resource", "gold"))),
+			"color": Color(0.45, 1.0, 0.45) if owner == OWNER_HERO
+				else (_ai_ring_color(owner).lightened(0.25) if _is_ai_owner(owner)
+					else Color(0.95, 0.95, 0.95)),
+		}
+	return out
+
+
+func _draw_mine_tag(font: Font, at: Vector2, tag: Dictionary, px: float) -> void:
+	var size: int = int(clampf(px * 0.21, 15.0, 34.0))
+	var txt: String = String(tag["text"])
+	var sz: Vector2 = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, size)
+	var r := Rect2(at - Vector2(sz.x * 0.5 + 7.0, 0.0), Vector2(sz.x + 14.0, sz.y + 2.0))
+	_map_area.draw_rect(r, Color(0.06, 0.07, 0.09, 0.78), true)
+	_map_area.draw_rect(r, tag["color"] as Color, false, 2.0)
+	_map_area.draw_string(font, at + Vector2(-sz.x * 0.5, font.get_ascent(size) + 1.0),
+		txt, HORIZONTAL_ALIGNMENT_CENTER, -1, size, tag["color"] as Color)
 
 
 # Pfeil ueber dem aktiven Helden. Flach gezeichnet, also nie von Berg oder
@@ -6844,7 +7014,7 @@ func _city_ctx(city_idx: int) -> Dictionary:
 		"hire_cost": HERO_HIRE_COST,
 		"hire_slots_left": max(0, MAX_HEROES - _heroes.size()),
 		"own_city": int(city.get("owner", OWNER_NEUTRAL)) == OWNER_HERO,
-		"buildings": BUILDINGS,
+		"buildings": BldNames.apply(BUILDINGS, int(city.get("faction", 1))),
 		"faction_names": FACTION_NAMES,
 		"faction_colors": FACTION_COLORS,
 		"market_buy": MARKET_BUY,
@@ -6890,7 +7060,7 @@ func _on_garrison_move(unit_id: String, to_city: bool, all: bool) -> void:
 
 
 func _on_market_trade(res: String, buy: bool) -> void:
-	# Markt-Tausch (nur Spieler; die KI tauscht nicht). Kurse siehe
+	# Markt-Tausch des Spielers (die KI verkauft in _ai_trade). Kurse siehe
 	# MARKET_BUY/MARKET_SELL. Der CityScreen zeigt nur an - Mathe hier.
 	if _selected_city < 0:
 		return
@@ -6943,7 +7113,7 @@ func _buy_building(city_idx: int, bld_idx: int) -> void:
 	Sound.play("build")
 	_purse.pay(cost)
 	_update_labels()
-	_set_status("Gebaut: " + str(b["name"]))
+	_set_status("Gebaut: " + BldNames.of(bid, int(city.get("faction", 1)), String(b["name"])))
 	_show_city(city_idx)
 
 
@@ -7105,6 +7275,7 @@ func _ai_spend(idx: int) -> void:
 	if eh == null:
 		return
 	var oid: int = int(e["owner_id"])
+	_ai_trade(oid, eh.wallet, AI_KEEP_RAW)
 	var current_city: Dictionary = {}
 	for c in _cities:
 		if int(c["owner"]) == oid and Vector2i(c["pos"]) == eh.position:
@@ -7124,6 +7295,8 @@ func _ai_spend(idx: int) -> void:
 			if not eh.wallet.can_afford(bcost):
 				continue
 			if AI_LUXURY.has(bid) and int(eh.gold) - int(bcost.get("gold", 0)) < AI_LUXURY_RESERVE:
+				continue
+			if AI_MORE_TROOPS.has(bid) and _ai_unsold(oid) > AI_TROOP_STOCK:
 				continue
 			var reqs: Array = _requires_list(bdef)
 			for c in _cities:
@@ -7189,6 +7362,32 @@ func _ai_spend(idx: int) -> void:
 			break
 
 
+# Was sie nicht braucht, verkauft die KI am Markt - zu den Kursen des
+# Spielers und nur, wenn sie einen Markt hat (It. 99). Vorher sass sie ohne
+# Held auf 49 Holz und 47 Erz und konnte sich keinen neuen leisten.
+func _ai_trade(oid: int, purse: Wallet, keep: Dictionary) -> void:
+	if _buildings_of(oid, "markt") <= 0:
+		return
+	for res in MARKET_SELL.keys():
+		var over: int = purse.get_amount(String(res)) - int(keep.get(res, keep["rare"]))
+		if over > 0 and purse.pay({String(res): over}):
+			purse.add("gold", over * int(MARKET_SELL[res]))
+
+
+# Goldwert der Truppen, die in ihren Staedten zum Kauf bereitstehen. Liegt
+# dort mehr, als sie bezahlen kann, sind weitere Kasernen verschenktes Gold.
+func _ai_unsold(oid: int) -> int:
+	var worth: int = 0
+	for c in _cities:
+		if int(c["owner"]) != oid:
+			continue
+		var pools: Dictionary = c.get("pools", {}) as Dictionary
+		for uid in pools.keys():
+			if (c["buildings"] as Array).has(UnitType.building_for(String(uid))):
+				worth += UnitType.cost_of(String(uid)) * int(pools[uid])
+	return worth
+
+
 # Wachen fuer die Staedte dieser KI, solange ihr Held unterwegs ist (It. 96).
 # Vorher stand JEDE Gegnerstadt leer: ihr Held nahm alles mit, und der Spieler
 # lief ohne Kampf hinein. Gekauft wird aus dem Vorrat der Stadt, zum vollen
@@ -7246,6 +7445,8 @@ func _ai_hero_falls(idx: int) -> void:
 # oft schon in Woche 1. Ohne Stadt oder Geld: null.
 func _ai_hire_hero(e: Dictionary) -> Hero:
 	var purse: Wallet = _ai_treasury(e)
+	if not purse.can_afford(HERO_HIRE_COST):
+		_ai_trade(int(e["owner_id"]), purse, AI_KEEP_BROKE)
 	if not purse.can_afford(HERO_HIRE_COST):
 		return null
 	for c in _cities:
@@ -7315,6 +7516,8 @@ func _ai_walls(idx: int) -> Dictionary:
 				or not AiPlan.beats(mine, _hero_power(oh, int(_enemies[oi]["owner_id"])),
 					AI_HUNT_SAFETY_PCT)):
 			out[oh.position] = true
+	for sc in _spared_cities(idx):
+		out[sc] = true
 	# In der ersten Woche bleibt die LETZTE Stadt des Spielers tabu, auch fuer
 	# einen Gegner, den er gereizt hat: sonst war an Tag 4 Schluss (It. 98).
 	if _turn_number < AI_GRACE_DAYS:
@@ -7327,6 +7530,22 @@ func _ai_walls(idx: int) -> Dictionary:
 		if h != null and (_at_grace(_enemies[idx])
 				or not AiPlan.beats(mine, _hero_power(h, OWNER_HERO), AI_PLAYER_HUNT_PCT)):
 			out[h.position] = true
+	return out
+
+
+# Letzte Staedte der Rivalen, die dieser Gegner noch verschont.
+func _spared_cities(idx: int) -> Array:
+	var out: Array = []
+	if _turn_number >= AI_RIVAL_SPARE_DAYS:
+		return out
+	for oi in range(_enemies.size()):
+		if oi == idx:
+			continue
+		var oid: int = int(_enemies[oi]["owner_id"])
+		var theirs: Array = _cities.filter(func(c: Dictionary) -> bool:
+			return int(c["owner"]) == oid)
+		if theirs.size() == 1:
+			out.append(Vector2i(theirs[0]["pos"]))
 	return out
 
 
@@ -7783,6 +8002,10 @@ func _enemy_arrive(idx: int, target_kind: String, target_idx: int,
 			# Overlay (der Spieler ist nicht beteiligt).
 			if not _ai_fight(idx, _threat_gold(gar)):
 				return true
+			# Der Spieler soll mitbekommen, dass sie sich bekriegen (It. 99).
+			if _is_ai_owner(int(tc.get("owner", OWNER_NEUTRAL))):
+				_turn_rumor = "Gegner unter sich: Stadt %s hat den Besitzer gewechselt." \
+					% FACTION_NAMES[int(tc["faction"])]
 			if int(tc.get("owner", OWNER_NEUTRAL)) == OWNER_HERO:
 				_turn_alarm = "Stadt %s verloren - sie stand ohne Wache da!" \
 					% FACTION_NAMES[int(tc["faction"])]
@@ -7943,7 +8166,7 @@ func _on_end_turn() -> void:
 	if xp_gain > 0:
 		_hero.xp += xp_gain
 		if _check_level_up():
-			_set_combat("Level-Up durch Kapelle! -> LEVEL %d" % _hero.level)
+			_set_combat("Dein Held erreicht Stufe %d." % _hero.level)
 	# Oekonomie-Snapshot fuer die Status-Zeile, falls die KI-Phase durch
 	# einen Pflicht-Kampf suspendiert und erst im Callback finalisiert wird.
 	_turn_income = income
@@ -8068,6 +8291,9 @@ func _finalize_turn() -> void:
 	# Verlust oder Gefahr geht vor jede andere Nachricht (It. 94).
 	if _turn_alarm == "":
 		_turn_alarm = _city_warning()
+	if _turn_alarm == "":
+		_turn_alarm = _turn_rumor
+	_turn_rumor = ""
 	if _turn_alarm != "":
 		_set_combat(_turn_alarm)
 	_turn_alarm = ""

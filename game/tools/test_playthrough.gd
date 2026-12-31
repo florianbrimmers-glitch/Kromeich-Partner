@@ -42,7 +42,11 @@ const FIGHT_FROM := 1.3
 # It. 94: auf [2, 1]. Gegner stecken nicht mehr fest und kommen nach einer
 # Niederlage wieder; der Test-Spieler kauft dafuer richtig ein. 2 gewinnt er,
 # auf 1 wird er mehrfach angegriffen.
-const SEEDS := [2, 1]
+#
+# It. 99: auf [2, 4]. Die Gegner verkaufen Ueberschuss am Markt und kaufen
+# damit Truppen; breit gemessen (12 Seeds) gewinnt der Test-Spieler noch 4, 5
+# und 7. Auf 4 siegt er, auf 2 wird er ueberrannt - beide Enden sind dabei.
+const SEEDS := [2, 4]
 
 # Ein DRITTER Durchgang mit eingeschalteter raeumlicher Ansicht (It. 60).
 # Er beweist, was kein Standbild beweisen kann: dass sich das Spiel in 3D
@@ -308,7 +312,9 @@ func _play(seed_value: int, in_3d: bool = false) -> void:
 	var wealth: int = gold1
 	for wh in wm.get("_heroes"):
 		wealth += int(wm._threat_gold(wh.army))
-	_check(wealth > gold0, "Gold samt Truppen ist gewachsen (%d -> %d)" % [gold0, wealth])
+	# Wer verloren hat, besitzt nichts mehr - dann sagt die Zahl nichts ueber
+	# die Wirtschaft (It. 99).
+	_check(lost or wealth > gold0, "Gold samt Truppen ist gewachsen (%d -> %d)" % [gold0, wealth])
 	_check(fog1 > fog0, "Karte wurde erkundet (%d -> %d Felder)" % [fog0, fog1])
 	# "es wurde gekaempft" steht in den Summen, NICHT hier: weicht der
 	# Test-Spieler ueberlegenen KI-Helden aus, kann ein einzelner Seed

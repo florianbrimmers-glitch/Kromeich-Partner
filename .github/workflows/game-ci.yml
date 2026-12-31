@@ -117,6 +117,11 @@ jobs:
           ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \
             --headless --path game/ --script tools/test_ai_plays.gd
 
+      - name: Burg antippen, Minen, Gebaeudenamen, Krieg der Gegner
+        run: |
+          ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \
+            --headless --path game/ --script tools/test_realm.gd
+
       - name: Belagerungs-Tests (Mauer, Katapult, Turm)
         run: |
           ~/godot-bin/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64 \
