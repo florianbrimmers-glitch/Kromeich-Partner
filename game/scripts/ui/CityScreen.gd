@@ -79,7 +79,8 @@ var _plots: Array = []   # zuletzt berechnete Hotspots fuer Treffer-Tests
 var _tex_cache: Dictionary = {}
 
 var _title: Label
-var _gold: Label
+const ResStrip := preload("res://scripts/ui/ResStrip.gd")
+var _gold: ResStrip
 var _trade_panel: Panel
 var _trade_labels: Dictionary = {}
 # Rekrut-Panel (M4 Teil 2): ein Panel, Zeilen werden je Gebaeude neu
@@ -152,21 +153,19 @@ func _build_hud() -> void:
 	# in derselben Render-Schicht und stoeren sich nicht.
 
 	_title = Label.new()
+	_title.theme_type_variation = "TitleLabel"
 	_title.add_theme_font_size_override("font_size", 44)
 	_title.position = Vector2(40, 36)
 	_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_title)
 
-	_gold = Label.new()
-	_gold.add_theme_font_size_override("font_size", 28)
-	_gold.add_theme_color_override("font_color", Color(1.0, 0.85, 0.25))
+	_gold = ResStrip.new()
+	_gold.rows = 2
+	_gold.centered = false
 	# ALLE Rohstoffe, nicht nur Gold (It. 93): gebaut wird hier, also muss
 	# man hier sehen, was fehlt. Zwei Zeilen neben dem Ansichts-Knopf.
 	_gold.position = Vector2(190, 146)
 	_gold.size = Vector2(620, 84)
-	_gold.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_gold.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_gold.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_gold)
 
 	_cal = Label.new()
@@ -294,13 +293,7 @@ func _update_hud() -> void:
 	var fname: String = String(fnames[fid]) if fid >= 0 and fid < fnames.size() else "?"
 	_title.text = "Stadt " + fname
 	var purse: Wallet = _wallet()
-	var stock: Array = []
-	for rid in Wallet.RESOURCE_IDS:
-		var amt: int = purse.get_amount(rid) if purse != null else 0
-		if amt > 0 or rid in ["gold", "wood", "ore"]:
-			# Geschuetztes Leerzeichen: Zahl und Name bleiben in einer Zeile.
-			stock.append(Wallet.amount_text(rid, amt).replace(" ", "\u00a0"))
-	_gold.text = "   ".join(stock)
+	_gold.show_wallet(purse)
 	# Anwerben (M13b): Text und Zustand kommen aus dem Kontext - der Screen
 	# rechnet nichts selbst.
 	if _hire_btn != null:
@@ -417,8 +410,8 @@ func _draw() -> void:
 	if not _city3d_on:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.07, 0.08, 0.11), true)
 	# HUD-Streifen oben/unten, damit Labels lesbar bleiben.
-	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, HUD_TOP)), Color(0.05, 0.06, 0.08), true)
-	draw_rect(Rect2(Vector2(0.0, size.y - HUD_BOTTOM), Vector2(size.x, HUD_BOTTOM)), Color(0.05, 0.06, 0.08), true)
+	draw_rect(Rect2(Vector2.ZERO, Vector2(size.x, HUD_TOP)), Color(0.082, 0.055, 0.035), true)
+	draw_rect(Rect2(Vector2(0.0, size.y - HUD_BOTTOM), Vector2(size.x, HUD_BOTTOM)), Color(0.082, 0.055, 0.035), true)
 
 	var stage := _stage_rect()
 	if _city3d_on:
@@ -1226,12 +1219,6 @@ func _build_build_panel() -> void:
 	add_child(panel)
 	_build_panel = panel
 
-	var bg := ColorRect.new()
-	bg.color = Color(0.08, 0.09, 0.12, 1.0)
-	bg.anchor_right = 1.0
-	bg.anchor_bottom = 1.0
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(bg)
 
 	var vb := VBoxContainer.new()
 	vb.name = "VB"
@@ -1297,12 +1284,6 @@ func _build_trade_panel() -> void:
 	add_child(panel)
 	_trade_panel = panel
 
-	var bg := ColorRect.new()
-	bg.color = Color(0.08, 0.09, 0.12, 1.0)
-	bg.anchor_right = 1.0
-	bg.anchor_bottom = 1.0
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(bg)
 
 	var vb := VBoxContainer.new()
 	vb.anchor_right = 1.0
@@ -1437,12 +1418,6 @@ func _build_recruit_panel() -> void:
 	add_child(panel)
 	_recruit_panel = panel
 
-	var bg := ColorRect.new()
-	bg.color = Color(0.08, 0.09, 0.12, 1.0)
-	bg.anchor_right = 1.0
-	bg.anchor_bottom = 1.0
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(bg)
 
 	var vb := VBoxContainer.new()
 	vb.anchor_right = 1.0
@@ -1509,12 +1484,6 @@ func _build_garrison_panel() -> void:
 	add_child(panel)
 	_gar_panel = panel
 
-	var bg := ColorRect.new()
-	bg.color = Color(0.08, 0.09, 0.12, 1.0)
-	bg.anchor_right = 1.0
-	bg.anchor_bottom = 1.0
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(bg)
 
 	var vb := VBoxContainer.new()
 	vb.anchor_right = 1.0

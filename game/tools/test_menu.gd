@@ -32,6 +32,7 @@ func _init() -> void:
 	_test_manual_numbers()
 	await _test_help_panel()
 	await _test_worldmap_help()
+	await _test_look()
 
 	var missing: Array = []
 	for m in get_method_list():
@@ -236,3 +237,62 @@ func _test_worldmap_help() -> void:
 	wm.queue_free()
 	await process_frame
 	_done.append("_test_worldmap_help")
+
+
+# Aussehen (It. 102): das Thema greift, die Bilder sind da, und nichts ragt
+# aus seinem Fenster. Mit "Fortsetzen" - so sieht das Menue jeder, der schon
+# gespielt hat.
+func _test_look() -> void:
+	print("== Aussehen ==")
+	for rid in Wallet.RESOURCE_IDS:
+		_check(load("res://assets/ui/res_%s.svg" % rid) != null, "Symbol fuer %s" % rid)
+	var wm = (load("res://scenes/WorldMap.tscn") as PackedScene).instantiate()
+	root.add_child(wm)
+	await process_frame
+	wm.call("_start", 321, 1)
+	wm.call("_save_now")
+	wm.queue_free()
+	await process_frame
+
+	var mc = (load("res://scenes/Main.tscn") as PackedScene).instantiate()
+	root.add_child(mc)
+	(mc as Control).set_anchors_preset(Control.PRESET_TOP_LEFT)
+	(mc as Control).size = Vector2(DEVICE_W, DEVICE_H)
+	await process_frame
+	var screen := Rect2(0, 0, DEVICE_W, DEVICE_H)
+	var btns: Array = []
+	for ch in mc.get_children():
+		if ch is Button:
+			btns.append(ch)
+	_check(btns.size() == 3, "drei Knoepfe mit Spielstand (%d)" % btns.size())
+	for i in range(btns.size()):
+		var b: Button = btns[i]
+		_check(b.get_theme_stylebox("normal") is StyleBoxTexture,
+			"'%s' traegt das Thema" % b.text)
+		_check(screen.encloses(b.get_global_rect()), "'%s' liegt im Schirm" % b.text)
+		for j in range(i + 1, btns.size()):
+			_check(not b.get_global_rect().intersects((btns[j] as Button).get_global_rect()),
+				"'%s' und '%s' getrennt" % [b.text, (btns[j] as Button).text])
+	_check((mc.get_node("Background") as TextureRect).texture != null, "Titelbild da")
+
+	mc.call("_on_worldmap_pressed")
+	await process_frame
+	await process_frame
+	var pics: Array = mc.find_children("Bild", "Control", true, false)
+	_check(pics.size() == 4, "vier Stadtbilder in der Volkswahl (%d)" % pics.size())
+	var panel: Control = null
+	for ch in mc.get_children():
+		if ch is Panel and (ch as Panel).visible:
+			panel = ch
+	_check(panel != null and screen.encloses(panel.get_global_rect()), "Volkswahl passt auf den Schirm")
+	if panel != null:
+		var over: Array = []
+		for b in panel.find_children("*", "Button", true, false) \
+				+ panel.find_children("*", "LineEdit", true, false):
+			if not panel.get_global_rect().encloses((b as Control).get_global_rect()):
+				over.append(b.name)
+		_check(over.is_empty(), "nichts ragt aus dem Fenster (%s)" % str(over))
+	mc.queue_free()
+	SaveLib.delete_autosave()
+	await process_frame
+	_done.append("_test_look")

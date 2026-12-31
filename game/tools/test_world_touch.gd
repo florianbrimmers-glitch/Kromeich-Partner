@@ -761,18 +761,17 @@ func _test_resource_bar() -> void:
 	var wm = await _make()
 	wm._purse.res = {"gold": 700}
 	wm._update_labels()
-	_check(wm._res_label.text.contains("0 Holz") and wm._res_label.text.contains("0 Erz"),
-		"die Null steht da: %s" % wm._res_label.text)
+	_check(wm._res_strip.text().contains("0 Holz") and wm._res_strip.text().contains("0 Erz"),
+		"die Null steht da: %s" % wm._res_strip.text())
 	for r in Wallet.RESOURCE_IDS:
 		wm._purse.res[r] = 999
 	wm._purse.res["gold"] = 99999
 	wm._update_labels()
 	await process_frame
-	var fs: int = wm._res_label.get_theme_font_size("font_size")
-	var w: float = wm._res_label.get_theme_font("font").get_string_size(
-		wm._res_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-	_check(w <= wm._res_label.size.x and fs >= 18, "alle sieben passen (%d von %d px, Schrift %d)" % [w, wm._res_label.size.x, fs])
-	_check(wm._map_area.position.y >= wm._res_label.position.y + wm._res_label.size.y, "Leiste liegt ueber der Karte")
+	var lay: Dictionary = wm._res_strip.layout()
+	_check((lay["lines"] as Array).size() == 1 and int(lay["fs"]) >= 18,
+		"alle sieben passen in eine Zeile (Schrift %d, mit Namen: %s)" % [lay["fs"], lay["named"]])
+	_check(wm._map_area.position.y >= wm._res_strip.position.y + wm._res_strip.size.y, "Leiste liegt ueber der Karte")
 	wm.queue_free()
 	await process_frame
 	_done.append("_test_resource_bar")

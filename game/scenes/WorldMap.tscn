@@ -1,33 +1,6 @@
-[gd_scene load_steps=5 format=3 uid="uid://dhmkrhworldmap01"]
+[gd_scene load_steps=2 format=3 uid="uid://dhmkrhworldmap01"]
 
 [ext_resource type="Script" path="res://scripts/ui/WorldMapScreen.gd" id="1_worldmap"]
-
-[sub_resource type="StyleBoxFlat" id="EndTurnNormal"]
-content_margin_left = 16.0
-content_margin_right = 16.0
-bg_color = Color(0.72, 0.53, 0.16, 1)
-corner_radius_top_left = 10
-corner_radius_top_right = 10
-corner_radius_bottom_right = 10
-corner_radius_bottom_left = 10
-
-[sub_resource type="StyleBoxFlat" id="EndTurnHover"]
-content_margin_left = 16.0
-content_margin_right = 16.0
-bg_color = Color(0.8, 0.61, 0.22, 1)
-corner_radius_top_left = 10
-corner_radius_top_right = 10
-corner_radius_bottom_right = 10
-corner_radius_bottom_left = 10
-
-[sub_resource type="StyleBoxFlat" id="EndTurnPressed"]
-content_margin_left = 16.0
-content_margin_right = 16.0
-bg_color = Color(0.55, 0.4, 0.11, 1)
-corner_radius_top_left = 10
-corner_radius_top_right = 10
-corner_radius_bottom_right = 10
-corner_radius_bottom_left = 10
 
 [node name="WorldMapRoot" type="Control"]
 layout_mode = 3
@@ -43,7 +16,7 @@ layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-color = Color(0.05, 0.06, 0.09, 1)
+color = Color(0.082, 0.055, 0.035, 1)
 
 [node name="TopBar" type="HBoxContainer" parent="."]
 layout_mode = 1
@@ -54,19 +27,21 @@ offset_top = 32.0
 offset_right = -24.0
 offset_bottom = 96.0
 grow_horizontal = 2
-theme_override_constants/separation = 24
+theme_override_constants/separation = 12
 
 [node name="StatusLabel" type="Label" parent="TopBar"]
 layout_mode = 2
 size_flags_horizontal = 3
 size_flags_vertical = 3
-text = "Seed 42"
+theme_override_font_sizes/font_size = 21
+text = ""
 autowrap_mode = 3
 vertical_alignment = 1
 
 [node name="MinimapToggleBtn" type="Button" parent="TopBar"]
 layout_mode = 2
 custom_minimum_size = Vector2(96, 0)
+custom_minimum_size = Vector2(108, 0)
 theme_override_font_sizes/font_size = 26
 text = "Karte"
 tooltip_text = "Minimap ein/aus"
@@ -74,6 +49,7 @@ tooltip_text = "Minimap ein/aus"
 [node name="SoundToggleBtn" type="Button" parent="TopBar"]
 layout_mode = 2
 custom_minimum_size = Vector2(96, 0)
+custom_minimum_size = Vector2(108, 0)
 theme_override_font_sizes/font_size = 26
 text = "Ton"
 tooltip_text = "Geräusche ein/aus"
@@ -81,6 +57,7 @@ tooltip_text = "Geräusche ein/aus"
 [node name="HeroBtn" type="Button" parent="TopBar"]
 layout_mode = 2
 custom_minimum_size = Vector2(96, 0)
+custom_minimum_size = Vector2(108, 0)
 theme_override_font_sizes/font_size = 26
 text = "Held"
 tooltip_text = "Heldenblatt: Werte, Skills, Armee"
@@ -131,16 +108,10 @@ alignment = 1
 theme_override_constants/separation = 16
 
 [node name="EndTurnBtn" type="Button" parent="BottomBar"]
+theme_type_variation = &"GoldButton"
 layout_mode = 2
 custom_minimum_size = Vector2(320, 104)
-theme_override_colors/font_color = Color(0.08, 0.06, 0.02, 1)
-theme_override_colors/font_hover_color = Color(0.08, 0.06, 0.02, 1)
-theme_override_colors/font_focus_color = Color(0.08, 0.06, 0.02, 1)
-theme_override_colors/font_pressed_color = Color(0.08, 0.06, 0.02, 1)
 theme_override_font_sizes/font_size = 36
-theme_override_styles/normal = SubResource("EndTurnNormal")
-theme_override_styles/hover = SubResource("EndTurnHover")
-theme_override_styles/pressed = SubResource("EndTurnPressed")
 text = "Ende Tag"
 
 [node name="HelpBtn" type="Button" parent="BottomBar"]

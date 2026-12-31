@@ -1317,7 +1317,7 @@ func _start(seed_value: int, requested_faction: int = -1, ridges: bool = true) -
 	_on_map_resized()
 	_center_view_on(_hero.position)
 	_update_labels()
-	_set_combat("Kampf: noch keiner")
+	_set_combat("")
 	# Die Statuszeile ist auf dem Geraet 218 px breit - dort passen rund 25
 	# Zeichen. Entwicklerzahlen (Seed, Reichweite, Kachelgroesse) gehoeren
 	# ins Protokoll, nicht vor den Spieler (It. 50).
@@ -2036,46 +2036,26 @@ func _prime_pool_for_building(city: Dictionary, bid: String) -> void:
 # Eigene Zeile fuer die Rohstoffe (It. 93). Vorher "20 H 10 E" in der
 # Kopfzeile - und eine Null fehlte ganz. Gold, Holz und Erz stehen IMMER da,
 # auch mit 0: die Null ist der Grund, warum man nicht bauen kann.
-const RES_FONT_SIZE := 28
-const RES_ALWAYS := ["gold", "wood", "ore"]
-var _res_label: Label
+# Seit It. 102 mit Symbolen (ResStrip.gd), dieselbe Leiste wie in der Stadt.
+const ResStrip := preload("res://scripts/ui/ResStrip.gd")
+var _res_strip: Control
 
 
 func _build_resource_bar() -> void:
-	var lbl := Label.new()
+	var lbl := ResStrip.new()
 	lbl.name = "Rohstoffe"
 	lbl.anchor_right = 1.0
 	lbl.offset_left = 24
 	lbl.offset_right = -24
 	lbl.offset_top = 104
 	lbl.offset_bottom = 152
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.clip_text = true
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(lbl)
-	_res_label = lbl
+	_res_strip = lbl
 
 
 func _update_resource_bar() -> void:
-	if _res_label == null:
-		return
-	var parts: Array = []
-	for rid in Wallet.RESOURCE_IDS:
-		var amt: int = _purse.get_amount(rid)
-		if amt > 0 or rid in RES_ALWAYS:
-			parts.append(Wallet.amount_text(rid, amt))
-	_res_label.text = "     ".join(parts)
-	# Alle sieben passen nur kleiner. Schrumpfen statt abschneiden.
-	var font: Font = _res_label.get_theme_font("font")
-	var room: float = maxf(300.0, _res_label.size.x)
-	var fs: int = RES_FONT_SIZE
-	while fs > 16 and font.get_string_size(_res_label.text,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > room:
-		if fs == RES_FONT_SIZE:
-			_res_label.text = "   ".join(parts)
-		fs -= 1
-	_res_label.add_theme_font_size_override("font_size", fs)
+	if _res_strip != null:
+		_res_strip.show_wallet(_purse)
 
 
 func _build_combat_label() -> void:
@@ -2101,7 +2081,6 @@ func _build_combat_label() -> void:
 	lbl.add_theme_font_size_override("font_size", 34)
 	lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lbl.text = "Kampf: noch keiner"
 	add_child(lbl)
 	_combat_label = lbl
 
@@ -5207,6 +5186,7 @@ func _build_hero_panel() -> void:
 
 	var title := Label.new()
 	title.text = "Heldenblatt"
+	title.theme_type_variation = "TitleLabel"
 	_hero_panel_title = title
 	title.add_theme_font_size_override("font_size", 40)
 	title.add_theme_color_override("font_color", Color(0.95, 0.85, 0.40))
@@ -5757,12 +5737,6 @@ func _make_centered_panel(half: Vector2, inset: float, separation: int) -> Array
 	panel.offset_bottom = half.y
 	add_child(panel)
 
-	var bg := ColorRect.new()
-	bg.color = Color(0.07, 0.08, 0.11, 1.0)
-	bg.anchor_right = 1.0
-	bg.anchor_bottom = 1.0
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(bg)
 
 	var vb := VBoxContainer.new()
 	vb.anchor_right = 1.0
@@ -6112,6 +6086,7 @@ func _show_skill_choice(offer: Array) -> void:
 		child.queue_free()
 	var title := Label.new()
 	title.text = "Stufe %d erreicht" % int(_hero.level)
+	title.theme_type_variation = "TitleLabel"
 	title.add_theme_font_size_override("font_size", 46)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(title)
@@ -6142,12 +6117,6 @@ func _build_skill_panel() -> void:
 	panel.anchor_right = 1.0
 	panel.anchor_bottom = 1.0
 	add_child(panel)
-	var bg := ColorRect.new()
-	bg.color = Color(0.05, 0.06, 0.09, 0.96)
-	bg.anchor_right = 1.0
-	bg.anchor_bottom = 1.0
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(bg)
 	var vb := VBoxContainer.new()
 	vb.name = "VB"
 	vb.anchor_right = 1.0
@@ -6158,6 +6127,7 @@ func _build_skill_panel() -> void:
 	vb.offset_bottom = -240
 	vb.add_theme_constant_override("separation", 28)
 	panel.add_child(vb)
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
 	_skill_panel = panel
 
 
@@ -6871,12 +6841,6 @@ func _build_choice_panel() -> void:
 	panel.anchor_right = 1.0
 	panel.anchor_bottom = 1.0
 	add_child(panel)
-	var bg := ColorRect.new()
-	bg.color = Color(0.05, 0.06, 0.09, 0.94)
-	bg.anchor_right = 1.0
-	bg.anchor_bottom = 1.0
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(bg)
 	var vb := VBoxContainer.new()
 	vb.name = "VB"
 	vb.anchor_right = 1.0
@@ -6887,6 +6851,7 @@ func _build_choice_panel() -> void:
 	vb.offset_bottom = -200
 	vb.add_theme_constant_override("separation", 24)
 	panel.add_child(vb)
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
 	_choice_panel = panel
 
 
@@ -6947,12 +6912,6 @@ func _build_victory_panel() -> void:
 	add_child(panel)
 	_victory_panel = panel
 
-	var bg := ColorRect.new()
-	bg.color = Color(0.06, 0.08, 0.05, 0.96)
-	bg.anchor_right = 1.0
-	bg.anchor_bottom = 1.0
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(bg)
 
 	var vb := VBoxContainer.new()
 	vb.name = "VB"
@@ -6968,6 +6927,7 @@ func _build_victory_panel() -> void:
 
 	var title := Label.new()
 	title.text = "GEWONNEN!"
+	title.theme_type_variation = "TitleLabel"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 96)
 	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.25))

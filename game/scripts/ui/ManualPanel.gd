@@ -29,12 +29,6 @@ static func build(parent: Control, n: Dictionary) -> Panel:
 	panel.offset_bottom = H / 2
 	parent.add_child(panel)
 
-	var bg := ColorRect.new()
-	bg.color = Color(0.07, 0.08, 0.11, 1.0)
-	bg.anchor_right = 1.0
-	bg.anchor_bottom = 1.0
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(bg)
 
 	var vb := VBoxContainer.new()
 	vb.anchor_right = 1.0
@@ -48,6 +42,7 @@ static func build(parent: Control, n: Dictionary) -> Panel:
 
 	var title := Label.new()
 	title.text = "Anleitung"
+	title.theme_type_variation = "TitleLabel"
 	title.add_theme_font_size_override("font_size", FONT_TITLE)
 	title.add_theme_color_override("font_color", Color(0.95, 0.85, 0.40))
 	vb.add_child(title)

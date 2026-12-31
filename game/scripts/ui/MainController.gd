@@ -58,6 +58,8 @@ func _ready() -> void:
 	if SaveLib.has_autosave() and wbtn != null:
 		var cont := Button.new()
 		cont.text = "Fortsetzen"
+		cont.theme_type_variation = "GoldButton"
+		cont.add_theme_font_size_override("font_size", 40)
 		cont.custom_minimum_size = wbtn.custom_minimum_size
 		cont.anchor_left = wbtn.anchor_left
 		cont.anchor_top = wbtn.anchor_top
@@ -65,11 +67,13 @@ func _ready() -> void:
 		cont.anchor_bottom = wbtn.anchor_bottom
 		cont.offset_left = wbtn.offset_left
 		cont.offset_right = wbtn.offset_right
-		var h: float = max(wbtn.size.y, wbtn.custom_minimum_size.y)
+		var h: float = wbtn.offset_bottom - wbtn.offset_top
 		cont.offset_top = wbtn.offset_top - h - 24.0
 		cont.offset_bottom = wbtn.offset_bottom - h - 24.0
 		cont.pressed.connect(_on_continue_pressed)
 		wbtn.get_parent().add_child(cont)
+	elif wbtn != null:
+		wbtn.theme_type_variation = "GoldButton"
 
 func _on_continue_pressed() -> void:
 	var save: Dictionary = SaveLib.read_save()
@@ -116,18 +120,12 @@ func _build_new_game_panel() -> void:
 	panel.anchor_right = 0.5
 	panel.anchor_bottom = 0.5
 	panel.offset_left = -420
-	panel.offset_top = -560
+	panel.offset_top = -700
 	panel.offset_right = 420
-	panel.offset_bottom = 560
+	panel.offset_bottom = 700
 	add_child(panel)
 	_new_game_panel = panel
 
-	var bg := ColorRect.new()
-	bg.color = Color(0.08, 0.09, 0.12, 1.0)
-	bg.anchor_right = 1.0
-	bg.anchor_bottom = 1.0
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(bg)
 
 	var vb := VBoxContainer.new()
 	vb.anchor_right = 1.0
@@ -141,6 +139,7 @@ func _build_new_game_panel() -> void:
 
 	var title := Label.new()
 	title.text = "Neues Spiel"
+	title.theme_type_variation = "TitleLabel"
 	title.add_theme_font_size_override("font_size", 44)
 	vb.add_child(title)
 
@@ -152,9 +151,12 @@ func _build_new_game_panel() -> void:
 	for fid in range(FACTIONS.size()):
 		var fbtn := Button.new()
 		fbtn.text = String(FACTIONS[fid])
-		fbtn.custom_minimum_size = Vector2(0, 110)
-		fbtn.add_theme_font_size_override("font_size", 34)
-		fbtn.add_theme_color_override("font_color", FACTION_COLORS[fid])
+		fbtn.custom_minimum_size = Vector2(0, 190)
+		fbtn.add_theme_font_size_override("font_size", 46)
+		fbtn.add_theme_color_override("font_outline_color", Color(0.08, 0.04, 0.02))
+		fbtn.add_theme_constant_override("outline_size", 14)
+		fbtn.add_theme_color_override("font_color", (FACTION_COLORS[fid] as Color).lightened(0.35))
+		_town_picture(fbtn, String(FACTIONS[fid]).to_lower())
 		fbtn.pressed.connect(_on_faction_chosen.bind(fid))
 		vb.add_child(fbtn)
 
@@ -181,6 +183,42 @@ func _build_new_game_panel() -> void:
 	close_btn.add_theme_font_size_override("font_size", 30)
 	close_btn.pressed.connect(func() -> void: _new_game_panel.visible = false)
 	vb.add_child(close_btn)
+
+
+# Die Stadt des Volks im Rahmen des Knopfs (tools/gen_title_art.gd). Hinter
+# der Schrift (show_behind_parent) und ohne den Tipp zu schlucken.
+func _town_picture(btn: Button, fac: String) -> void:
+	var frame := Control.new()
+	frame.name = "Bild"
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frame.offset_left = 10
+	frame.offset_top = 10
+	frame.offset_right = -10
+	frame.offset_bottom = -10
+	frame.clip_contents = true
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var pic := TextureRect.new()
+	pic.texture = load("res://assets/ui/town_%s.webp" % fac)
+	pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(pic)
+	btn.add_child(frame)
+	# Die Schrift des Knopfs laege UNTER dem Bild; sie kommt darum darauf.
+	var lbl := Label.new()
+	lbl.theme_type_variation = "TitleLabel"
+	lbl.text = btn.text
+	lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	lbl.offset_left = 26
+	lbl.offset_bottom = -14
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for prop in ["font_color", "font_outline_color"]:
+		lbl.add_theme_color_override(prop, btn.get_theme_color(prop))
+	lbl.add_theme_constant_override("outline_size", 14)
+	lbl.add_theme_font_size_override("font_size", 46)
+	btn.add_child(lbl)
 
 
 func _on_faction_chosen(fid: int) -> void:

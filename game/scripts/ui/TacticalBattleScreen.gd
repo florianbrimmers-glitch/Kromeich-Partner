@@ -946,7 +946,7 @@ func _ready() -> void:
 
 func _build_ui() -> void:
 	var bg := ColorRect.new()
-	bg.color = Color(0.04, 0.05, 0.08)
+	bg.color = Color(0.082, 0.055, 0.035)
 	bg.mouse_filter = Control.MOUSE_FILTER_STOP
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
@@ -956,6 +956,7 @@ func _build_ui() -> void:
 	# zusammen 330 px, waehrend unter dem Gitter Platz frei blieb.
 	var title := Label.new()
 	title.text = "KAMPF"
+	title.theme_type_variation = "TitleLabel"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	title.offset_top = 20.0
@@ -1029,7 +1030,8 @@ func _build_ui() -> void:
 
 	_spell_btn = Button.new()
 	_spell_btn.text = "Zauber"
-	_spell_btn.add_theme_font_size_override("font_size", BTN_FONT)
+	# Eine Stufe kleiner: "Zauber (60 Mana)" stiess an den Rahmen (It. 102).
+	_spell_btn.add_theme_font_size_override("font_size", BTN_FONT - 4)
 	_spell_btn.pressed.connect(_on_spell_button)
 	_place_btn(_spell_btn, 1)
 	add_child(_spell_btn)
@@ -1055,6 +1057,7 @@ func _build_ui() -> void:
 	# Breite haben.
 	_tactics_btn = Button.new()
 	_tactics_btn.text = "Kampf beginnen"
+	_tactics_btn.theme_type_variation = "GoldButton"
 	_tactics_btn.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	_tactics_btn.offset_left = BTN_PAD
 	_tactics_btn.offset_right = -BTN_PAD
@@ -1528,11 +1531,6 @@ func _build_spell_panel() -> void:
 	panel.visible = false
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(panel)
-	var bg := ColorRect.new()
-	bg.color = Color(0.05, 0.06, 0.09, 0.96)
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(bg)
 	var vb := VBoxContainer.new()
 	vb.name = "VB"
 	vb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
