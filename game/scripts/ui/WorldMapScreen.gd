@@ -2706,6 +2706,19 @@ func _toggle_view3d() -> void:
 	_request_redraw()
 
 
+# Unter Kampf und Stadt ist die Karte nicht zu sehen, rechnete aber weiter
+# mit: zwei 3D-Bilder je Bildwechsel, davon eins umsonst (It. 101).
+var _battles_open: int = 0
+
+func _map3d_rest() -> void:
+	if _map3d_vp == null:
+		return
+	var hidden: bool = _battles_open > 0 \
+		or (_city_screen != null and _city_screen.visible)
+	_map3d_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED \
+		if hidden else SubViewport.UPDATE_ALWAYS
+
+
 # Seit It. 87 gleich in _ready: 3D ist der Standard.
 func _build_map3d() -> void:
 	if _map_area == null:
@@ -4504,6 +4517,11 @@ func _open_battle(opp_name: String, opp_army: int, allow_flee: bool, terrain_id:
 		return
 	var overlay = scene.instantiate()
 	add_child(overlay)
+	_battles_open += 1
+	overlay.tree_exited.connect(func() -> void:
+		_battles_open -= 1
+		_map3d_rest())
+	_map3d_rest()
 	# ZUERST verbinden, DANN set_battle (It. 38). Ein Kampf kann schon in
 	# set_battle entschieden sein: der Screen ruft dort _step(), die
 	# schnellere Gegnerseite zieht sofort, und faellt dabei der einzige
@@ -7007,6 +7025,7 @@ func _build_city_screen() -> void:
 	cs.hire_hero_requested.connect(_on_city_hire)
 	cs.closed.connect(_on_city_closed)
 	_city_screen = cs
+	cs.visibility_changed.connect(_map3d_rest)
 
 
 # Baut das Kontext-Buendel, das die View zum Rendern braucht. Die View

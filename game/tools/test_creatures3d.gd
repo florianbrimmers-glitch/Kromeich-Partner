@@ -273,7 +273,7 @@ func _test_field_places_everything() -> void:
 			var pos: Vector3 = (it as Dictionary)["pos"]
 			if String(name).begins_with("grass_"):
 				continue
-			if pos.x > -0.5 and pos.x < 7.5 and pos.z > -0.5 and pos.z < 7.5:
+			if _f.board_rect(8, 8).has_point(Vector2(pos.x, pos.z)):
 				on_board.append("%s@%.1f,%.1f" % [name, pos.x, pos.z])
 	_check(n_props > 60, "das Feld ist ausgestattet (%d Teile)" % n_props)
 	_check(on_board.is_empty(), "nichts Hohes auf dem Brett (%s)" % str(on_board))
@@ -297,7 +297,7 @@ func _test_field_places_everything() -> void:
 	# kleine deutlich, grosse wenig, und groesser bleibt groesser.
 	var s_small: float = _f.figure_scale("men_spearman")
 	var s_big: float = _f.figure_scale("nec_bonedragon")
-	_check(s_small > s_big and s_big >= 1.0 and s_small <= 1.35 + 0.001,
+	_check(s_small > s_big and s_big >= 1.0 and s_small <= 1.55 + 0.001,
 		"Vergroesserung faellt mit der Groesse (%.2f / %.2f)" % [s_small, s_big])
 
 	# Aufstellungsphase: die erlaubte Flaeche bekommt Ringe, und der
@@ -356,14 +356,10 @@ func _test_screen_integration() -> void:
 	})
 	await process_frame
 
-	_check(not bool(bs.get("_field3d_on")), "startet in der 2D-Ansicht")
-	_check(bs.get("_field3d") == null,
-		"die 3D-Ansicht wird erst beim Einschalten gebaut")
-
-	bs.call("_toggle_view3d")
 	await process_frame
-	await process_frame
-	_check(bool(bs.get("_field3d_on")), "Umschalter aktiviert die 3D-Ansicht")
+	_check(bool(bs.get("_field3d_on")), "startet in der 3D-Ansicht (It. 101)")
+	_check(String((bs.get("_view3d_btn") as Button).text) == "2D",
+		"der Knopf bietet 2D an")
 	var f = bs.get("_field3d")
 	_check(f != null and f.is_built(), "das Brett ist aufgebaut")
 
@@ -388,14 +384,14 @@ func _test_screen_integration() -> void:
 
 	# Der Tipp muss dieselbe Zelle treffen, auf der die Ansicht zeichnet.
 	var bad: Array = []
-	for cy in range(0, 8, 2):
-		for cx in range(0, 8, 2):
+	for cy in range(8):
+		for cx in range(8):
 			var cell := Vector2i(cx, cy)
 			var screen: Vector2 = f.project_cell(cell, 0.0)
 			var back: Vector2i = bs.call("_cell_at", screen)
 			if back != cell:
 				bad.append("%s -> %s" % [str(cell), str(back)])
-	_check(bad.is_empty(), "16 Zellmitten treffen sich selbst (daneben: %s)"
+	_check(bad.is_empty(), "alle 64 Zellmitten treffen sich selbst (daneben: %s)"
 		% str(bad))
 
 	# DER EFFEKT-LAYER rechnet ausschliesslich ueber _cell_center und die
@@ -410,6 +406,52 @@ func _test_screen_integration() -> void:
 			off3.append("%s: %s vs %s" % [str(c3), str(via_center), str(via_cam)])
 	_check(off3.is_empty(),
 		"_cell_center folgt in 3D der Kamera (%s)" % str(off3))
+
+	# Ganzes Brett samt hinterster Reihe im Bild, auf Handy und Tablet.
+	bs.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	for sz in [Vector2(1080, 2340), Vector2(1080, 1920), Vector2(1440, 1920)]:
+		bs.size = sz
+		await process_frame
+		await process_frame
+		bs.call("_field3d_apply")
+		var ga: Vector2 = (bs.get("_grid_area") as Control).size
+		var tl: Vector2 = f.project_cell(Vector2i(0, 0), 1.2)
+		var br: Vector2 = f.project_cell(Vector2i(7, 7), 0.0)
+		_check(tl.x > 0.0 and tl.y > 0.0 and br.x < ga.x
+			and br.y + f.cell_pixels() * 0.6 < ga.y,
+			"Brett passt bei %s ins Bild (%s bis %s von %s)" % [sz, tl, br, ga])
+	# Aufstellung: jede Groesse nutzt verschiedene Reihen, alle auf dem Brett.
+	var clash: Array = []
+	for n in range(1, 9):
+		var rows: Dictionary = {}
+		for i in range(n):
+			var row: int = bs.call("_row", i, n)
+			if row >= 0 and row < 8:
+				rows[row] = true
+		if rows.size() != n:
+			clash.append(n)
+	_check(clash.is_empty(), "jeder Stapel hat seine eigene Reihe (%s)" % str(clash))
+	# Unter dem Kampf ruht die Karte, danach laeuft sie wieder.
+	var wm = (load("res://scenes/WorldMap.tscn") as PackedScene).instantiate()
+	root.add_child(wm)
+	wm._start(3, 1)
+	await process_frame
+	wm._open_battle("Probe", 5, true, 0, func(_r) -> void: pass)
+	_check(wm._map3d_vp.render_target_update_mode == SubViewport.UPDATE_DISABLED,
+		"waehrend des Kampfes rechnet die Karte nicht mit")
+	for ch in wm.get_children():
+		if ch.has_signal("battle_finished"):
+			ch.queue_free()
+	await process_frame
+	await process_frame
+	_check(wm._map3d_vp.render_target_update_mode == SubViewport.UPDATE_ALWAYS,
+		"danach wieder")
+	wm.queue_free()
+	# Eigener Stapel angetippt: Auskunft statt Zug.
+	var own: Dictionary = (bs.get("_p_stacks") as Array)[1]
+	var said: String = bs.call("_describe_stack", own)
+	_check(said.contains("8 x ") and said.contains("Angriff 6"),
+		"ein Tipp nennt Namen und Werte (%s)" % said)
 
 	bs.call("_toggle_view3d")
 	await process_frame

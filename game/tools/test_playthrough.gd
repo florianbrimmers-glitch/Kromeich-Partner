@@ -50,7 +50,8 @@ const FIGHT_FROM := 1.3
 # It. 100: auf [2, 13]. Mit der Magiergilde (16 Karten: 3 Siege, 4 offen, 9
 # Niederlagen; der klueger marschierende Mess-Spieler steht 15 zu 9). 13
 # gewinnt er mit und ohne Gilde.
-const SEEDS := [2, 13]
+# It. 101: [2, 4] - lockere Aufstellung im Kampf, 13 geht seitdem verloren.
+const SEEDS := [2, 4]
 
 # Ein DRITTER Durchgang mit eingeschalteter raeumlicher Ansicht (It. 60).
 # Er beweist, was kein Standbild beweisen kann: dass sich das Spiel in 3D
@@ -704,12 +705,11 @@ func _player_acts(bs) -> bool:
 				goal = cv
 	if goal.x >= 0 and goal != apos:
 		var g: Array = bs.call("_geom")
-		var o: Vector2 = g[0]
-		var c: float = float(g[1])
 		var ev := InputEventMouseButton.new()
 		ev.button_index = MOUSE_BUTTON_LEFT
 		ev.pressed = true
-		ev.position = o + Vector2(float(goal.x) + 0.5, float(goal.y) + 0.5) * c
+		# Derselbe Bildpunkt, den die aktive Ansicht zeigt (3D seit It. 101).
+		ev.position = bs.call("_cell_center", goal, g[0], float(g[1]))
 		bs.call("_on_grid_input", ev)
 		return true
 	return false

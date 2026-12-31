@@ -71,8 +71,9 @@ const ZONE_CELL := Color(0.40, 0.62, 0.95, 0.32)
 # Jede Figur waechst jetzt um FIGURE_GROW in ihrer Raumdiagonale - kleine
 # also um bis zu 35 Prozent, Stufe 7 um rund 20. Weil fuer alle derselbe
 # Betrag dazukommt, bleibt die Reihenfolge der Groessen erhalten.
-const FIGURE_GROW := 0.42
-const FIGURE_SCALE_MAX := 1.35
+# It. 101: von 0.42/1.35 - mit ROW ist zwischen den Reihen Platz dafuer.
+const FIGURE_GROW := 0.62
+const FIGURE_SCALE_MAX := 1.55
 
 # Licht, GEMESSEN am Vorbild (It. 72b): mit den Standardwerten aus Scene3D
 # lag das Feld im Median 30 % zu hell und deutlich zu gesaettigt.
@@ -118,6 +119,21 @@ const PITCH := -46.0
 # darf der Rand nicht ins Unendliche wachsen.
 const APRON_MAX := 26
 
+# REIHENABSTAND (It. 101). Bei -46 Grad ist eine Reihe im Bild nur 0.72
+# Zellen hoch, die Figuren sind aber 0.9 hoch und mehr: jede stand auf den
+# Fuessen der hinteren. Der Handyschirm ist hoch und das Brett quadratisch,
+# Platz nach oben und unten ist also reichlich da - die Reihen ruecken
+# auseinander, die Spalten bleiben. NUR Anzeige: gerechnet wird in Zellen.
+const ROW := 1.42
+
+# Atmen und Schweben (It. 101): stehende Figuren sahen aus wie Spielsteine.
+const BREATH := 0.022
+const HOVER := 0.10
+
+var _figures: Dictionary = {}
+var _clock: float = 0.0
+static var _noise_cache: Texture2D = null
+
 var _built: bool = false
 var _ground: MeshInstance3D = null
 var _ground_terrain: int = -1
@@ -143,13 +159,44 @@ func _ready() -> void:
 # wie alles andere ueber _fill und MultiMesh laeuft.
 func _register_cell_marker() -> void:
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(0.93, 0.93) * CELL
+	pm.size = Vector2(0.93, 0.95 * ROW) * CELL
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.vertex_color_use_as_albedo = true
 	pm.material = mat
 	_meshes["marker_cell"] = pm
+	_meshes["ob_swamp"] = _puddle_mesh()
+
+
+# Sumpfloch als Tuempel mit unregelmaessigem Ufer (It. 101). Das Modell aus
+# world.glb war ein Quader im Rahmen und sah auf der gemalten Wiese aus wie
+# eine liegende Tafel.
+func _puddle_mesh() -> Mesh:
+	var am := ArrayMesh.new()
+	for ring in [[0.47, 0.018, Color(0.13, 0.12, 0.07), 1.0],
+			[0.38, 0.026, Color(0.09, 0.17, 0.15), 0.12]]:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st.set_normal(Vector3.UP)
+		var rim: Array = []
+		for k in range(28):
+			var a: float = TAU * float(k) / 28.0
+			var r: float = float(ring[0]) * (1.0 + 0.10 * sin(a * 3.0 + 0.7)
+				+ 0.06 * sin(a * 5.0 + 2.0))
+			rim.append(Vector3(cos(a) * r, float(ring[1]), sin(a) * r * 1.15))
+		for k in range(28):
+			st.add_vertex(Vector3(0.0, float(ring[1]), 0.0))
+			st.add_vertex(rim[k])
+			st.add_vertex(rim[(k + 1) % 28])
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = ring[2]
+		mat.roughness = float(ring[3])
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.vertex_color_use_as_albedo = true
+		st.set_material(mat)
+		st.commit(am)
+	return am
 
 
 func _soften_light() -> void:
@@ -173,6 +220,8 @@ func _soften_light() -> void:
 # Rauschen fuer Flecken und Wolkenschatten - einmal je Ansicht, nativ
 # gerechnet (FastNoiseLite), nicht pixelweise in GDScript.
 func _noise_texture() -> Texture2D:
+	if _noise_cache != null:
+		return _noise_cache
 	var n := FastNoiseLite.new()
 	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	n.frequency = 0.012
@@ -180,7 +229,8 @@ func _noise_texture() -> Texture2D:
 	n.seed = 4711
 	var img: Image = n.get_seamless_image(512, 512)
 	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
+	_noise_cache = ImageTexture.create_from_image(img)
+	return _noise_cache
 
 
 func _ensure_ground(terrain: int, cols: int, rows: int) -> void:
@@ -248,6 +298,7 @@ func _scatter_props(cols: int, rows: int, terrain: int, sd: int) -> Dictionary:
 	var autumn: Array = of.call("shrub_autumn_")
 	var green: Array = of.call("shrub_green_")
 	var bare: Array = of.call("bare_")
+	var board: Rect2 = board_rect(cols, rows).grow(0.1)
 	var plants: Array = of.call("plants_")
 	var grass: Array = of.call("grass_")
 	var trees: Array = of.call("tree_")
@@ -259,8 +310,8 @@ func _scatter_props(cols: int, rows: int, terrain: int, sd: int) -> Dictionary:
 		# der Gruppenmitte - Buesche und Pflanzen werden aber um bis zu eine
 		# Zelle versetzt und landeten auf Randfeldern (der Test hat es
 		# gemeldet, im Bild sah es nach einem Hindernis aus).
-		if not name.begins_with("grass_") and pos.x > -0.6 \
-				and pos.x < cols - 0.4 and pos.z > -0.6 and pos.z < rows - 0.4:
+		if not name.begins_with("grass_") \
+				and board.has_point(Vector2(pos.x, pos.z)):
 			return
 		if not out.has(name):
 			out[name] = []
@@ -271,8 +322,8 @@ func _scatter_props(cols: int, rows: int, terrain: int, sd: int) -> Dictionary:
 	var x1: float = r.position.x + r.size.x
 	var z0: float = r.position.y
 	var z1: float = r.position.y + r.size.y
-	var front0: float = rows - 0.4
-	var front1: float = rows + 2.6
+	var front0: float = board.end.y
+	var front1: float = board.end.y + 3.0
 	var gz: float = z0
 	while gz < z1:
 		var gx: float = x0
@@ -280,9 +331,7 @@ func _scatter_props(cols: int, rows: int, terrain: int, sd: int) -> Dictionary:
 			var c := Vector2(gx + rng.randf_range(-1.0, 1.0),
 				gz + rng.randf_range(-1.0, 1.0))
 			gx += 3.0
-			var on_board: bool = c.x > -0.7 and c.x < cols - 0.3 \
-				and c.y > -0.7 and c.y < rows - 0.3
-			if on_board:
+			if board.grow(0.1).has_point(c):
 				continue
 			var in_front: bool = c.y > front0 and c.y < front1
 			if rng.randf() < float(look["rock"]) and not in_front:
@@ -343,7 +392,7 @@ func refresh(ctx: Dictionary) -> void:
 		if not per_model.has(model):
 			per_model[model] = []
 		(per_model[model] as Array).append({
-			"pos": Vector3(float(cell.x) * CELL, y, float(cell.y) * CELL),
+			"pos": _cell_pos(cell) + Vector3(0.0, y, 0.0),
 			"rot": rot, "color": col,
 		})
 
@@ -391,7 +440,10 @@ func refresh(ctx: Dictionary) -> void:
 		if not per_model.has(String(sd2.get("type", ""))):
 			per_model[String(sd2.get("type", ""))] = []
 		(per_model[String(sd2.get("type", ""))] as Array).append({
-			"pos": _cell_pos(cell2) + Vector3(off.x * CELL, 0.0, off.y * CELL),
+			"pos": _cell_pos(cell2) + Vector3(off.x * CELL,
+				float(sd2.get("lift", 0.0)), off.y * CELL * ROW),
+			"flying": bool(sd2.get("flying", false)),
+			"phase": float(hash3(cell2.x, cell2.y, side) % 100) * 0.0628,
 			"rot": FACING[side], "color": Color.WHITE,
 			"scale": Vector3.ONE * figure_scale(String(sd2.get("type", ""))),
 		})
@@ -407,7 +459,38 @@ func refresh(ctx: Dictionary) -> void:
 	for name in per_model.keys():
 		_fill(String(name), per_model[name])
 	_clear_except(per_model, [])
+	_figures.clear()
+	for s in (ctx.get("stacks", []) as Array):
+		var t: String = String((s as Dictionary).get("type", ""))
+		if per_model.has(t):
+			_figures[t] = per_model[t]
+	_breathe()
 	_built = true
+
+
+func _process(delta: float) -> void:
+	_clock += delta
+	_breathe()
+
+
+# Nur die Lage der hoechstens vierzehn Figuren, nicht das ganze Brett.
+func _breathe() -> void:
+	for t in _figures.keys():
+		var mmi: MultiMeshInstance3D = _multi.get(t)
+		if mmi == null:
+			continue
+		var items: Array = _figures[t]
+		for i in range(mini(items.size(), mmi.multimesh.instance_count)):
+			var it: Dictionary = items[i]
+			var w: float = sin(_clock * 2.1 + float(it["phase"]))
+			var sc: Vector3 = it["scale"]
+			var pos: Vector3 = it["pos"]
+			if bool(it["flying"]):
+				pos.y += HOVER * (1.0 + w)
+			else:
+				sc.y *= 1.0 + BREATH * w
+			mmi.multimesh.set_instance_transform(i, Transform3D(
+				Basis(Vector3.UP, float(it["rot"])).scaled(sc), pos))
 
 
 # Vergroesserung einer Figur im Kampf (siehe FIGURE_GROW). Oeffentlich, damit
@@ -422,7 +505,47 @@ func figure_scale(model: String) -> float:
 
 
 func _cell_pos(cell: Vector2i) -> Vector3:
-	return Vector3(float(cell.x) * CELL, 0.0, float(cell.y) * CELL)
+	return Vector3(float(cell.x) * CELL, 0.0, float(cell.y) * CELL * ROW)
+
+
+# Beide Richtungen zwischen Bild und Zelle kennen den Reihenabstand.
+func cell_at(screen_pos: Vector2) -> Vector2i:
+	if _cam == null:
+		return Vector2i(-1, -1)
+	var p: Vector3 = ground_at(screen_pos)
+	return Vector2i(int(round(p.x / CELL)), int(round(p.z / (CELL * ROW))))
+
+
+func project_cell(cell: Vector2i, y: float = 0.0) -> Vector2:
+	return project_point(_cell_pos(cell) + Vector3(0.0, y, 0.0))
+
+
+# Hoehe eines Modells samt Vergroesserung - fuer alles, was UEBER der Figur
+# schwebt.
+func figure_height(model: String) -> float:
+	if not _meshes.has(model):
+		return 1.0
+	return (_meshes[model] as Mesh).get_aabb().end.y * figure_scale(model)
+
+
+# Das Brett in Weltmass (x, z).
+func board_rect(cols: int, rows: int) -> Rect2:
+	return Rect2(-0.5, -0.5 * ROW, cols, rows * ROW)
+
+
+# Wie viele Zellen quer im Bild liegen: das Brett plus schmaler Rand - und auf
+# breiten Geraeten so viele, dass auch die HOEHE des Bretts samt der Figuren
+# der hintersten Reihe hineinpasst.
+func _cells_across(cols: int, rows: int) -> float:
+	var need: float = float(cols) + 0.7
+	var vp := get_viewport()
+	if vp == null:
+		return need
+	var vs: Vector2 = Vector2(vp.get_visible_rect().size)
+	if vs.x <= 0.0 or vs.y <= 0.0:
+		return need
+	var high: float = float(rows) * ROW * sin(deg_to_rad(absf(PITCH))) + 1.6
+	return maxf(need, high * vs.x / vs.y)
 
 
 # Kamera so, dass das ganze Brett im Bild ist - das Schlachtfeld wird nie
@@ -430,7 +553,7 @@ func _cell_pos(cell: Vector2i) -> Vector3:
 # Wie viele Zellreihen die Kamera ueber die Hoehe zeigt. Aus DENSELBEN
 # Zahlen, mit denen frame_board die Kamera setzt - eine zweite Kopie waere
 # die Doppelung, an der It. 36/37 und It. 42 gescheitert sind.
-func _visible_half_depth(cols: int) -> float:
+func _visible_half_depth(cols: int, rows: int) -> float:
 	var vp := get_viewport()
 	if vp == null:
 		return float(cols)
@@ -438,7 +561,7 @@ func _visible_half_depth(cols: int) -> float:
 	if vs.x <= 0.0 or vs.y <= 0.0:
 		return float(cols)
 	var aspect: float = vs.x / vs.y
-	var half_screen: float = (float(cols) + 1.0) * 0.5 / maxf(0.05, aspect)
+	var half_screen: float = _cells_across(cols, rows) * 0.5 / maxf(0.05, aspect)
 	return half_screen / sin(deg_to_rad(absf(PITCH)))
 
 
@@ -448,10 +571,10 @@ func _visible_half_depth(cols: int) -> float:
 # auslesbar (sie liefern alle den Ursprung, wie get_instance_color seit
 # It. 58), also ist die ANZAHL das Einzige, was ein Test sehen kann.
 func apron_rect(cols: int, rows: int) -> Rect2i:
-	var half_w: float = (float(cols) + 1.0) * 0.5
-	var half_d: float = _visible_half_depth(cols)
+	var half_w: float = _cells_across(cols, rows) * 0.5
+	var half_d: float = _visible_half_depth(cols, rows)
 	var cx: float = float(cols - 1) * 0.5
-	var cz: float = float(rows - 1) * 0.5
+	var cz: float = float(rows - 1) * 0.5 * ROW
 	var x0: int = maxi(int(floor(cx - half_w)) - 1, -APRON_MAX)
 	var x1: int = mini(int(ceil(cx + half_w)) + 1, cols + APRON_MAX)
 	var z0: int = maxi(int(floor(cz - half_d)) - 1, -APRON_MAX)
@@ -460,8 +583,8 @@ func apron_rect(cols: int, rows: int) -> Rect2i:
 
 
 func frame_board(cols: int, rows: int) -> void:
-	look_at_cells(Vector2(float(cols - 1) * 0.5, float(rows - 1) * 0.5),
-		float(cols) + 1.0)
+	look_at_cells(Vector2(float(cols - 1) * 0.5, float(rows - 1) * 0.5 * ROW),
+		_cells_across(cols, rows))
 
 
 func is_built() -> bool:

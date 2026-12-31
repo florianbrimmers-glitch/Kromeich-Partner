@@ -120,7 +120,8 @@ const Field3D := preload("res://scripts/ui/BattleField3D.gd")
 var _view3d_btn: Button
 var _field3d = null
 var _field3d_vp: SubViewport = null
-var _field3d_on: bool = false
+# 3D ist seit It. 101 der Standard, wie Stadt (It. 83) und Karte (It. 87).
+var _field3d_on: bool = true
 const BTN_PAD := 14.0
 const BTN_TOP := -170.0
 const BTN_BOTTOM := -50.0
@@ -212,6 +213,8 @@ var _log: Array = []
 
 
 func set_battle(ctx: Dictionary) -> void:
+	if _field3d_on and _field3d == null:
+		_build_field3d()
 	_player_name = String(ctx.get("player_name", "Held"))
 	_enemy_name  = String(ctx.get("enemy_name",  "Gegner"))
 	_player_bonus = int(ctx.get("player_bonus", 0))
@@ -481,7 +484,9 @@ func _place_stacks() -> void:
 func _row(i: int, n: int) -> int:
 	if n <= 1:
 		return GRID_ROWS / 2
-	return (GRID_ROWS / (n + 1)) * (i + 1)
+	# Gleichmaessig ueber ALLE Reihen (It. 101). Die alte Formel stellte
+	# vier und mehr Stapel Schulter an Schulter in die obere Haelfte.
+	return int((float(i) + 0.5) * float(GRID_ROWS) / float(n))
 
 
 # --- Taktik-Phase ---------------------------------------------------------
@@ -993,7 +998,7 @@ func _build_ui() -> void:
 	# hinein. Dieselbe Lehre wie It. 53b, wo derselbe Knopf der Statuszeile
 	# der Weltkarte die halbe Breite genommen hat.
 	_view3d_btn = Button.new()
-	_view3d_btn.text = "3D"
+	_view3d_btn.text = "2D" if _field3d_on else "3D"
 	_view3d_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_view3d_btn.offset_left = -120.0
 	_view3d_btn.offset_right = -20.0
@@ -1095,8 +1100,7 @@ func _toggle_view3d() -> void:
 	_grid_area.queue_redraw()
 
 
-# Erst beim ersten Einschalten. Wer bei 2D bleibt, zahlt weder das glb noch
-# einen zweiten Viewport.
+# Beim ersten Kampf (set_battle) oder beim Einschalten.
 func _build_field3d() -> void:
 	if _grid_area == null:
 		return
@@ -1157,6 +1161,8 @@ func _field3d_ctx() -> Dictionary:
 				# raeumliche Ansicht rechnet in Zellen, und dieselbe
 				# Funktion liefert in 2D die Pixel dafuer.
 				"offset": _stack_offset(pos, 1.0),
+				"lift": _stack_hop(pos),
+				"flying": UnitType.has_ability(String(sd["type"]), "flying"),
 			})
 	var obst: Array = []
 	for ob in _obstacles:
@@ -1310,6 +1316,8 @@ func _draw_grid() -> void:
 	# heisst: es gibt keine Stelle, an der man ihn vergessen kann.
 	_field3d_apply()
 	if _field3d_on:
+		if _field3d == null:
+			return   # vor set_battle gibt es nichts zu zeigen
 		# In 3D zeichnet die Ansicht das Brett. Was bleibt, sind die
 		# ZAHLEN: eine Stapelgroesse ist Schrift, und Schrift im Raum waere
 		# entweder schraeg gestellt oder ein Schild, das seine Zelle
@@ -1752,6 +1760,18 @@ func _stack_offset(sp: Vector2i, c: float) -> Vector2:
 	return off
 
 
+# Kleine Schritte statt Gleiten (nur 3D), in Zellen Hoehe.
+func _stack_hop(sp: Vector2i) -> float:
+	for e in _fx:
+		if Vfx.pending(e) or String(e.get("kind", "")) != Vfx.MOVE \
+				or Vector2i(e.get("to", Vector2i.ZERO)) != sp:
+			continue
+		var way: Vector2i = sp - Vector2i(e.get("from", sp))
+		var steps: int = maxi(1, absi(way.x) + absi(way.y))
+		return 0.11 * absf(sin(Vfx.ease_in_out(Vfx.progress(e)) * PI * steps))
+	return 0.0
+
+
 # Letzter Durchgang, damit Effekte UEBER den Token liegen.
 func _draw_effects(o: Vector2, c: float) -> void:
 	var font: Font = ThemeDB.fallback_font
@@ -2072,9 +2092,73 @@ func _draw_counts_3d() -> void:
 			var sd: Dictionary = st as Dictionary
 			if int(sd["count"]) <= 0:
 				continue
-			var ctr: Vector2 = _field3d.project_cell(Vector2i(sd["pos"]), 0.0)
-			_draw_lbl(ctr, UnitType.short_of(String(sd["type"]))
-				+ str(int(sd["count"])), c)
+			var cell := Vector2i(sd["pos"])
+			var uid: String = String(sd["type"])
+			var ctr: Vector2 = _field3d.project_cell(cell, 0.0)
+			_draw_count_plate(ctr, int(sd["count"]), int(sd["side"]), c)
+			_draw_hp_bar(ctr + Vector2(0.0, c * 0.30), c, int(sd["top_hp"]),
+				UnitType.hp_of(uid))
+			var head: Vector2 = _field3d.project_cell(cell,
+				_field3d.figure_height(uid))
+			_draw_status_marker(head + Vector2(0.0, c * 0.30), c, sd)
+			if bool(sd.get("waited", false)):
+				_draw_wait_marker(head + Vector2(0.0, c * 0.10), c * 0.40)
+	# Wer ist dran: derselbe gelbe Pfeil wie ueber dem Helden auf der Karte.
+	var act: Dictionary = _active_stack()
+	if not act.is_empty() and not _tactics_phase and not _finished:
+		var tip: Vector2 = _field3d.project_cell(Vector2i(act["pos"]),
+			_field3d.figure_height(String(act["type"])) + 0.12)
+		var w: float = c * 0.17
+		var tri := PackedVector2Array([tip, tip + Vector2(-w, -w * 1.1),
+			tip + Vector2(w, -w * 1.1)])
+		_grid_area.draw_colored_polygon(tri, Color(1.0, 0.82, 0.22))
+		tri.append(tip)
+		_grid_area.draw_polyline(tri, Color(0.16, 0.10, 0.02), maxf(2.0, c * 0.03), true)
+
+
+# Schild zu Fuessen der Figur (It. 101): Mannstaerke auf dunklem Grund, Rand in
+# der Farbe der Seite. Das Kuerzel ("Sp24") entfaellt in 3D - was dort steht,
+# zeigt die Figur, und ein Tipp nennt Namen und Werte.
+func _draw_count_plate(ctr: Vector2, count: int, side: int, cell: float) -> void:
+	var font: Font = get_theme_default_font()
+	if font == null:
+		return
+	var fs: int = int(maxf(15.0, cell * 0.27))
+	var txt: String = str(count)
+	var w: float = maxf(cell * 0.40,
+		font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x + cell * 0.18)
+	var h: float = cell * 0.31
+	var r := Rect2(ctr + Vector2(-w * 0.5, cell * 0.22), Vector2(w, h))
+	var sb: StyleBoxFlat = _plate_boxes[clampi(side, 0, 1)]
+	_grid_area.draw_style_box(sb, r)
+	_grid_area.draw_string(font, Vector2(r.position.x,
+		r.position.y + h * 0.5 + font.get_ascent(fs) * 0.5 - font.get_descent(fs) * 0.5),
+		txt, HORIZONTAL_ALIGNMENT_CENTER, w, fs, Color(1.0, 0.98, 0.92))
+
+
+var _plate_boxes: Array = [_plate_box(Color(0.93, 0.76, 0.30)),
+	_plate_box(Color(0.88, 0.32, 0.28))]
+
+
+static func _plate_box(rim: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.07, 0.07, 0.10, 0.90)
+	sb.border_color = rim
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(7)
+	return sb
+
+
+# Name und Werte eines Stapels, eine Zeile fuer das Kampf-Log.
+func _describe_stack(s: Dictionary) -> String:
+	var uid: String = String(s["type"])
+	var shots: String = ""
+	if int(s.get("shots_left", 0)) > 0:
+		shots = ", %d Schuss" % int(s["shots_left"])
+	return "%d x %s: Angriff %d, Verteidigung %d, Leben %d von %d, Tempo %d%s" % [
+		int(s["count"]), UnitType.name_of(uid), int(UnitType.get_type(uid).get("att", 0)),
+		int(UnitType.get_type(uid).get("def", 0)), int(s["top_hp"]), UnitType.hp_of(uid),
+		UnitType.speed_of(uid), shots]
 
 
 func _draw_lbl(ctr: Vector2, txt: String, cell: float) -> void:
@@ -2151,6 +2235,13 @@ func _on_grid_input(event: InputEvent) -> void:
 		if int(es["count"]) <= 0: continue
 		if Vector2i(es["pos"]) == cell:
 			_try_attack_enemy(i)
+			return
+
+	# Tipp auf einen eigenen Stapel: wer ist das? (It. 101)
+	for own in _p_stacks:
+		var od: Dictionary = own as Dictionary
+		if int(od["count"]) > 0 and Vector2i(od["pos"]) == cell:
+			_set_action(_describe_stack(od))
 			return
 
 	# Mauer-Angriff (M9): Einheiten mit attack_wall koennen ein Segment
@@ -2246,7 +2337,7 @@ func _try_attack_enemy(e_idx: int) -> void:
 				best_d = dist
 				best = n
 	if best.x < 0:
-		_set_action("Außer Reichweite.")
+		_set_action("Außer Reichweite. " + _describe_stack(estack))
 		return
 	# Anmarsch zaehlt fuer den Jousting-Bonus.
 	active["tiles_moved"] = best_d
