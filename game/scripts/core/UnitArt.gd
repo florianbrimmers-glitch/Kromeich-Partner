@@ -18,9 +18,14 @@ extends RefCounted
 const FACTION_DIRS := ["waldvolk", "menschen", "totenreich", "orks"]
 const SPRITE_PATH := "res://assets/units/%s/%s.svg"
 
+# Gerahmtes Bild der 3D-Figur (It. 104, tools/gen_portraits.gd) fuer alle
+# Tafeln. Die SVGs oben bleiben fuer die 2D-Ansichten von Karte und Kampf.
+const PORTRAIT_PATH := "res://assets/units/bilder/%s.webp"
+
 # Fehlende Dateien werden als null gemerkt, damit nicht bei jedem Frame
 # neu gesucht wird.
 static var _cache: Dictionary = {}
+static var _portraits: Dictionary = {}
 
 
 static func path_for(uid: String) -> String:
@@ -41,6 +46,13 @@ static func texture_for(uid: String) -> Texture2D:
 	return tex
 
 
+static func portrait_for(uid: String) -> Texture2D:
+	if not _portraits.has(uid):
+		var path: String = PORTRAIT_PATH % uid
+		_portraits[uid] = load(path) as Texture2D if ResourceLoader.exists(path) else null
+	return _portraits[uid] as Texture2D
+
+
 static func has_sprite(uid: String) -> bool:
 	return texture_for(uid) != null
 
@@ -49,7 +61,9 @@ static func has_sprite(uid: String) -> bool:
 # Sprite da ist - der Aufrufer soll dann seine Textzeile behalten und
 # nicht eine leere Kachel in die Reihe haengen.
 static func icon(uid: String, px: int) -> TextureRect:
-	var tex: Texture2D = texture_for(uid)
+	var tex: Texture2D = portrait_for(uid)
+	if tex == null:
+		tex = texture_for(uid)
 	if tex == null:
 		return null
 	var tr := TextureRect.new()
@@ -59,6 +73,30 @@ static func icon(uid: String, px: int) -> TextureRect:
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return tr
+
+
+# Eine Armee als Bilderreihe, Anzahl darunter.
+static func army_row(army: Dictionary, px: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 10)
+	for uid in army.keys():
+		if int(army[uid]) <= 0:
+			continue
+		var pic: TextureRect = icon(String(uid), px)
+		if pic == null:
+			continue
+		var col := VBoxContainer.new()
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_theme_constant_override("separation", 0)
+		col.add_child(pic)
+		var n := Label.new()
+		n.text = str(int(army[uid]))
+		n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		n.add_theme_font_size_override("font_size", 26)
+		col.add_child(n)
+		row.add_child(col)
+	return row
 
 
 # Kampfwerte in einer Zeile. Bisher stand im Rekrutier-Panel nur Name,

@@ -3289,13 +3289,6 @@ func _build_info_panel() -> void:
 	p.name = "Auskunft"
 	p.visible = false
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.06, 0.08, 0.93)
-	sb.border_color = Color(1.0, 0.85, 0.35)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(8)
-	sb.set_content_margin_all(18)
-	p.add_theme_stylebox_override("panel", sb)
 	p.anchor_right = 1.0
 	p.offset_left = 40
 	p.offset_right = -40
@@ -3352,6 +3345,9 @@ func _show_info(cell: Vector2i) -> void:
 	for c in _info_body.get_children():
 		_info_body.remove_child(c)
 		c.queue_free()
+	var army: Dictionary = _known_army(cell)
+	if not Garrison.is_empty(army):
+		_info_body.add_child(UnitArt.army_row(army, 112))
 	for ln in info["lines"]:
 		var l := Label.new()
 		l.text = String(ln[0])
@@ -3361,7 +3357,7 @@ func _show_info(cell: Vector2i) -> void:
 		l.add_theme_color_override("font_color", ln[1])
 		# Breite VORGEBEN: sonst rechnet der Umbruch im ersten Bild mit
 		# Breite 0 und die Tafel wird tausende Pixel hoch.
-		l.custom_minimum_size.x = maxf(200.0, size.x - 80.0 - 40.0)
+		l.custom_minimum_size.x = maxf(200.0, size.x - 80.0 - 64.0)
 		_info_body.add_child(l)
 	# Immer in der ANDEREN Bildhaelfte als das angetippte Feld - die Tafel
 	# darf weder das Ziel noch das Schild der Lauflinie verdecken.
@@ -3375,6 +3371,23 @@ func _show_info(cell: Vector2i) -> void:
 	_info_panel.visible = true
 	# Ein Container schrumpft nicht von selbst auf kuerzeren Text zurueck.
 	_info_fit.call_deferred(low)
+
+
+# Welche Truppen auf diesem Feld darf der Spieler sehen? Dieselbe Regel wie
+# bei den Zahlen auf der Karte: steht dort "?", gibt es auch kein Bild.
+func _known_army(cell: Vector2i) -> Dictionary:
+	var ai: int = _ai_index_at(cell)
+	if ai >= 0 and _fog_get(_fog_player, cell) == FOG_VISIBLE and _monster_at(cell) < 0:
+		return (_enemies[ai]["hero"] as Hero).army
+	var lbl: Dictionary = _guard_labels().get(cell, {}) as Dictionary
+	if lbl.is_empty() or String(lbl["text"]) == "?":
+		return _hero.army if _hero != null and cell == _hero.position \
+			and _city_at(cell) < 0 else {}
+	if _monster_at(cell) >= 0:
+		return _monster_army(_monsters[_monster_at(cell)])
+	if _city_at(cell) >= 0:
+		return _cities[_city_at(cell)].get("garrison_army", {}) as Dictionary
+	return _object_guard_army(_objects[_object_at(cell)]) if _object_at(cell) >= 0 else {}
 
 
 func _info_fit(low: bool) -> void:
@@ -5178,7 +5191,7 @@ var _skill_panel: Panel = null
 # eigene Armee war auf der Weltkarte damit NIRGENDS zu sehen, nur im
 # Garnisons-Panel der Stadt und im Kampf. Das hier ist das fehlende Blatt:
 # Werte, Skills und die Armee mit den Kreatur-Bildern.
-const HERO_PANEL_ICON_PX := 96
+const HERO_PANEL_ICON_PX := 112
 
 var _hero_panel: Panel = null
 var _hero_panel_stats: Label = null
@@ -5397,7 +5410,7 @@ func _cast_adventure(spell: String) -> void:
 # Bedienung fuer den Daumen: je Stack zwei Knoepfe, ">" schiebt EINE
 # Einheit, ">>" den ganzen Stack. Kein Schieberegler - der braucht auf
 # einem Handy zu viel Feinmotorik.
-const EXCHANGE_ICON_PX := 72
+const EXCHANGE_ICON_PX := 96
 
 var _xchg_panel: Panel = null
 var _xchg_rows: VBoxContainer = null
@@ -5883,6 +5896,18 @@ func _guard_labels() -> Dictionary:
 # Die Wachzahlen ueber der raeumlichen Karte. Sie bleiben FLACH: Schrift im
 # Raum waere entweder schraeg gestellt oder ein Schild, das seine Kachel
 # verlaesst - dieselbe Entscheidung wie beim Kampfbrett (It. 55).
+static var _badge: StyleBoxFlat = _make_badge()
+
+
+static func _make_badge() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.09, 0.06, 0.04, 0.92)
+	sb.set_border_width_all(3)
+	sb.shadow_color = Color(0, 0, 0, 0.45)
+	sb.shadow_size = 3
+	return sb
+
+
 func _draw_map3d_labels() -> void:
 	if _map3d == null:
 		return
@@ -5900,24 +5925,29 @@ func _draw_map3d_labels() -> void:
 		_draw_mine_tag(font, foot, tags[cell], px)
 	for cell in labels.keys():
 		var e: Dictionary = labels[cell]
-		var size: int = int(maxf(14.0, px * float(e["frac"])))
+		var size: int = int(clampf(px * 0.30, 18.0, 44.0))
 		var txt: String = String(e["text"])
 		var sz: Vector2 = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER,
 			-1, size)
-		var ctr: Vector2 = _map3d.project_cell(cell as Vector2i, 0.0)
+		# Zu Fuessen der Figur statt mitten darauf (It. 104): die Kaesten
+		# verdeckten genau das, was man erkennen wollte.
+		var ctr: Vector2 = _map3d.project_cell(cell as Vector2i, 0.0) \
+			+ Vector2(0.0, px * 0.36)
 		# Bei Minen an die Ecke: mitten darauf verdeckte die Zahl genau das,
 		# woran man die Mine erkennt (It. 99).
 		if tags.has(cell):
-			ctr += Vector2(px * 0.38, -px * 0.42)
+			ctr += Vector2(px * 0.38, -px * 0.78)
 		# DUNKLER TRAEGER HINTER DER ZAHL. In 2D sitzt sie auf einer grauen
 		# Scheibe mit farbigem Ring aussenherum; in 3D IST die Scheibe die
 		# Bedrohungsfarbe, und eine gelbe Zahl auf gelber Scheibe war
 		# schlicht nicht da. Der Traeger loest das unabhaengig davon, was
 		# unter der Zahl steht - Gelaende, Figur oder Markierung.
-		var pad := Vector2(6.0, 2.0)
-		_map_area.draw_rect(Rect2(ctr - sz * 0.5 - pad, sz + pad * 2.0),
-			Color(0.06, 0.07, 0.09, 0.72), true)
-		var at: Vector2 = ctr + Vector2(-sz.x * 0.5, sz.y * 0.32)
+		var h: float = size * 1.18
+		var w: float = maxf(h, sz.x + size * 0.6)
+		_badge.border_color = (e["color"] as Color).darkened(0.12)
+		_badge.set_corner_radius_all(int(h * 0.5))
+		_map_area.draw_style_box(_badge, Rect2(ctr - Vector2(w, h) * 0.5, Vector2(w, h)))
+		var at: Vector2 = ctr + Vector2(-sz.x * 0.5, size * 0.37)
 		_map_area.draw_string(font, at, txt, HORIZONTAL_ALIGNMENT_CENTER, -1,
 			size, e["color"] as Color)
 
@@ -5934,6 +5964,7 @@ func _mine_tags() -> Dictionary:
 		var owner: int = int(od.get("owner", OWNER_NEUTRAL))
 		out[Vector2i(od["pos"])] = {
 			"text": MapObj.mine_name(String(od.get("resource", "gold"))),
+			"res": String(od.get("resource", "gold")),
 			"color": Color(0.45, 1.0, 0.45) if owner == OWNER_HERO
 				else (_ai_ring_color(owner).lightened(0.25) if _is_ai_owner(owner)
 					else Color(0.95, 0.95, 0.95)),
@@ -5945,10 +5976,16 @@ func _draw_mine_tag(font: Font, at: Vector2, tag: Dictionary, px: float) -> void
 	var size: int = int(clampf(px * 0.21, 15.0, 34.0))
 	var txt: String = String(tag["text"])
 	var sz: Vector2 = font.get_string_size(txt, HORIZONTAL_ALIGNMENT_CENTER, -1, size)
-	var r := Rect2(at - Vector2(sz.x * 0.5 + 7.0, 0.0), Vector2(sz.x + 14.0, sz.y + 2.0))
-	_map_area.draw_rect(r, Color(0.06, 0.07, 0.09, 0.78), true)
-	_map_area.draw_rect(r, tag["color"] as Color, false, 2.0)
-	_map_area.draw_string(font, at + Vector2(-sz.x * 0.5, font.get_ascent(size) + 1.0),
+	# Mit dem Symbol aus der Rohstoffleiste (It. 104).
+	var ic: float = size * 1.15
+	var r := Rect2(at - Vector2((sz.x + ic) * 0.5 + 9.0, 0.0),
+		Vector2(sz.x + ic + 20.0, sz.y + 2.0))
+	_badge.border_color = (tag["color"] as Color).darkened(0.12)
+	_badge.set_corner_radius_all(8)
+	_map_area.draw_style_box(_badge, r)
+	_map_area.draw_texture_rect(ResStrip.icon(String(tag["res"])),
+		Rect2(r.position + Vector2(5.0, (r.size.y - ic) * 0.5), Vector2(ic, ic)), false)
+	_map_area.draw_string(font, r.position + Vector2(ic + 11.0, font.get_ascent(size) + 1.0),
 		txt, HORIZONTAL_ALIGNMENT_CENTER, -1, size, tag["color"] as Color)
 
 

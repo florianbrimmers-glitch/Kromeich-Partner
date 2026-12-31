@@ -23,6 +23,12 @@ func _init() -> void:
 	resized.connect(queue_redraw)
 
 
+static func icon(rid: String) -> Texture2D:
+	if not _icons.has(rid):
+		_icons[rid] = load(ICON % rid)
+	return _icons[rid]
+
+
 func show_wallet(purse: Wallet) -> void:
 	_items.clear()
 	for rid in Wallet.RESOURCE_IDS:
@@ -80,9 +86,7 @@ func _draw() -> void:
 			total += float(it["w"]) + float(lay["gap"])
 		var x: float = (size.x - total) * 0.5 if centered else 0.0
 		for it in line:
-			if not _icons.has(it["id"]):
-				_icons[it["id"]] = load(ICON % it["id"])
-			var tex: Texture2D = _icons[it["id"]]
+			var tex: Texture2D = icon(it["id"])
 			if tex != null:
 				draw_texture_rect(tex, Rect2(x, y + lh * 0.06, fs * 1.28, fs * 1.28), false)
 			draw_string(font, Vector2(x + fs * 1.45, y + lh * 0.5 + fs * 0.36),

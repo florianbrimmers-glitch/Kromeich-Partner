@@ -30,8 +30,8 @@ const HUD_TOP := 250.0
 # Kantenlaenge der Kreatur-Bilder in den Panels (It. 29). Die SVGs haben
 # ViewBox 128 - darunter wird die Silhouette matschig, darueber sprengt
 # die Zeile das Panel.
-const RECRUIT_ICON_PX := 112
-const GARRISON_ICON_PX := 72
+const RECRUIT_ICON_PX := 128
+const GARRISON_ICON_PX := 100
 const HUD_BOTTOM := 180.0
 
 # Art-Pipeline: Pfade nach Konvention. Liegt ein PNG oder SVG dort, wird

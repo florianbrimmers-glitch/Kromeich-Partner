@@ -150,6 +150,15 @@ func _test_module() -> void:
 		"unbekannte ID gibt null statt eines Absturzes")
 	_check(UnitArt.icon("gibt_es_nicht", 64) == null,
 		"und kein leeres Bild-Element (der Aufrufer behaelt seine Textzeile)")
+	# Truppenbilder (It. 104): eine neue Kreatur ohne Bild faellt hier auf.
+	var faceless: Array = []
+	for uid in ids:
+		if UnitArt.portrait_for(String(uid)) == null:
+			faceless.append(uid)
+	_check(faceless.is_empty(), "jede Einheit hat ein Bild (fehlen: %s) - tools/gen_portraits.gd" % str(faceless))
+	var arow: HBoxContainer = UnitArt.army_row({"men_archer": 5, "ork_goblin": 0, "nec_lich": 2}, 64)
+	_check(arow.get_child_count() == 2, "Bilderreihe laesst leere Truppen weg (%d)" % arow.get_child_count())
+	arow.free()
 	var ic: TextureRect = UnitArt.icon("nec_skeleton", 96)
 	_check(ic != null and ic.texture != null, "icon() liefert ein bestuecktes TextureRect")
 	if ic != null:

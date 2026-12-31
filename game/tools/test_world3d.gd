@@ -363,6 +363,14 @@ func _test_guard_labels() -> void:
 	await process_frame
 
 	var labels: Dictionary = wm.call("_guard_labels")
+	# Die Auskunft zeigt nur Truppen, deren Zahl die Karte auch nennt (It. 104).
+	var leaks: Array = []
+	for cell in labels.keys():
+		var known: bool = String(labels[cell]["text"]) != "?" or wm._ai_index_at(cell) >= 0
+		if (wm._known_army(cell) as Dictionary).is_empty() == known:
+			leaks.append(cell)
+	_check(leaks.is_empty() and not labels.is_empty(),
+		"Truppenbilder verraten nicht mehr als die Karte (%s)" % str(leaks))
 	var fog: Array = wm.get("_fog_player")
 	var w: int = int(wm.get("MAP_WIDTH"))
 	# NACHFRAGEN, OB DIE BREITE ANKAM: `get()` auf eine Konstante liefert
