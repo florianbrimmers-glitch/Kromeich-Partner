@@ -490,6 +490,8 @@ Pechschlag x0.5). Helden-Skills als weitere Quelle kommen mit M7.
   CI ist auf 4.6 gepinnt (`game-android-build.yml: GODOT_VERSION`),
   lokaler Editor sollte deshalb auch 4.6 sein.
 - Branch: `claude/heroes-mobile-game-yJ31W`
+- Jeder Bericht an den Nutzer nennt den Link zur APK (Wunsch des Nutzers):
+  https://github.com/florianbrimmers-glitch/Kromeich-Partner/releases/download/latest-mobile/KromeichHeroes.apk
 - APK-Auslieferung: GitHub-Release-Tag `latest-mobile` (wird von
   game-android-build.yml bei jedem Push ueberschrieben). Artifacts
   waren wegen Storage-Quota (GitHub Free) unzuverlaessig.
