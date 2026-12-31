@@ -323,8 +323,8 @@ static func is_aoe(spell_id: String) -> bool:
 # im Zauberbuch "Steinhaut - 5 Mana - steinhaut, 3 Runden".
 static func effect_text(spell_id: String) -> String:
 	match spell_id:
-		"haste": return "+%d Tempo" % StatusFx.HASTE_SPD_BONUS
-		"slow": return "-%d Tempo beim Gegner" % StatusFx.SLOW_SPD_MALUS
+		"haste": return "+%d Tempo, zieht früher" % StatusFx.HASTE_SPD_BONUS
+		"slow": return "-%d Tempo, Gegner zieht später" % StatusFx.SLOW_SPD_MALUS
 		"stone_skin": return "+%d Verteidigung" % StatusFx.STONE_SKIN_DEF_BONUS
 		"weakness": return "-%d Angriff beim Gegner" % StatusFx.WEAKNESS_ATT_MALUS
 		"curse": return "Gegner macht %d %% weniger Schaden" % \

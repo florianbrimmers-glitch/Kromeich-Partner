@@ -24,6 +24,7 @@ const Fx := preload("res://scripts/core/StatusFx.gd")
 const Mor := preload("res://scripts/core/Morale.gd")
 
 # Geraetegroesse (Portrait, wie im Export) fuer die Geometrie-Messung.
+const BAI := preload("res://scripts/core/BattleAI.gd")
 const DEVICE_W := 1080
 const DEVICE_H := 1920
 
@@ -48,6 +49,7 @@ func _init() -> void:
 	await _test_morale_combat()
 	await _test_ai_walks_around()
 	await _test_turn_bar()
+	await _test_tempo_spells()
 
 	# Abschluss-Marken (It. 31): jede _test*-Funktion setzt am Ende eine
 	# Marke. Ein Laufzeitfehler bricht in GDScript nur die betroffene
@@ -1027,12 +1029,29 @@ class OrderSpy extends TBS:
 	var wrong: Array = []
 	var expect: Dictionary = {}
 	var last: String = ""
+	var doubled: int = 0
+
+	# Ein Zauber darf die Folge aendern - dann gilt, was die Leiste DANACH sagt.
+	func _cast(spell_id: String, target: Dictionary, side: int = 0) -> void:
+		super._cast(spell_id, target, side)
+		_read_ahead()
+
+	func _cast_no_target(spell_id: String, side: int = 0) -> void:
+		super._cast_no_target(spell_id, side)
+		_read_ahead()
+
+	func _read_ahead() -> void:
+		var ahead: Array = _upcoming()
+		expect = ahead[1] if ahead.size() > 1 else {}
 
 	func _step() -> void:
 		_skip_fallen()
 		if not _finished and _active_slot < _turn_order.size():
 			var slot: Dictionary = _turn_order[_active_slot]
 			var who: String = "%d/%d" % [slot["side"], slot["idx"]]
+			# Zweimal nur als Extrazug (direkt danach) oder wer gewartet hat.
+			if acted.has(who) and who != last and not bool(_active_stack().get("waited", false)):
+				doubled += 1
 			acted[who] = true
 			var ahead: Array = _upcoming()
 			if int(ahead[0]["side"]) != int(slot["side"]) or int(ahead[0]["idx"]) != int(slot["idx"]):
@@ -1059,6 +1078,7 @@ class OrderSpy extends TBS:
 func _test_turn_bar() -> void:
 	print("== Zugfolge ==")
 	var skipped: int = 0
+	var doubled: int = 0
 	var wrong: Array = []
 	var rounds: int = 0
 	var ids: Array = UnitType.all_ids()
@@ -1072,17 +1092,22 @@ func _test_turn_bar() -> void:
 		var sides: Array = [[], []]
 		for i in 10:
 			(sides[i % 2] as Array).append({"type": ids[r.randi() % ids.size()], "count": r.randi_range(3, 20)})
-		bs.set_battle({"player_stacks": sides[0], "enemy_stacks": sides[1], "seed": n, "terrain_id": 0})
+		bs.set_battle({"player_stacks": sides[0], "enemy_stacks": sides[1], "seed": n, "terrain_id": 0,
+			"player_spells": ["haste", "slow", "prayer"], "player_mana": 200, "player_spell_power": 2,
+			"enemy_spells": ["haste", "slow"], "enemy_mana": 200, "enemy_spell_power": 2})
 		for k in 300:
 			if bs._finished:
 				break
+			_cast_random(bs, r)
 			_tap_any_foe(bs)
 		skipped += bs.skipped
 		wrong += bs.wrong
+		doubled += bs.doubled
 		rounds += bs._round
 		bs.queue_free()
 	_check(rounds > 60, "genug Runden gespielt (%d)" % rounds)
 	_check(skipped == 0, "niemand verliert seinen Zug (%d uebersprungen)" % skipped)
+	_check(doubled == 0, "und niemand zieht doppelt (%d), auch nicht durch Eile" % doubled)
 	_check(wrong.is_empty(), "die Leiste sagt den Naechsten richtig voraus (%s)" % str(wrong))
 
 	var b = TBS.new()
@@ -1130,3 +1155,66 @@ func _tap_any_foe(bs) -> void:
 		if bs._finished or before != [bs._active_slot, bs._round, int(es["count"]), int(es["top_hp"])]:
 			return
 	bs._on_wait()
+
+
+# Eile, Verlangsamen und Gebet mitten in der Runde, auf irgendwen.
+func _cast_random(bs, r: RandomNumberGenerator) -> void:
+	if bs._casts_left <= 0 or r.randf() < 0.4 or bs._active_slot >= bs._turn_order.size() \
+			or int(bs._turn_order[bs._active_slot]["side"]) != 0:
+		return
+	var id: String = ["haste", "slow", "prayer"][r.randi() % 3]
+	if id == "prayer":
+		bs._cast_no_target(id)
+		return
+	var pool: Array = (bs._p_stacks if id == "haste" else bs._e_stacks).filter(
+		func(s) -> bool: return int(s["count"]) > 0)
+	bs._cast(id, pool[r.randi() % pool.size()])
+
+
+# Eile und Verlangsamen wirken auf die Zugfolge (It. 106).
+func _test_tempo_spells() -> void:
+	print("== Eile und Verlangsamen ==")
+	var bs = TBS.new()
+	bs.fx_speed = 0.0
+	root.add_child(bs)
+	await process_frame
+	# Tempo: Greif 6, Speertraeger 4, Armbruster 4 gegen Wolfsreiter und Goblin.
+	bs.set_battle({"player_stacks": [{"type": "men_griffin", "count": 20},
+			{"type": "men_spearman", "count": 20}, {"type": "men_archer", "count": 20}],
+		"enemy_stacks": [{"type": "ork_goblin", "count": 200}],
+		"seed": 1, "terrain_id": 0, "player_spells": ["haste", "slow"],
+		"player_mana": 90, "player_spell_power": 1})
+	var names := func(n: int) -> Array:
+		return bs._upcoming().slice(0, n).map(func(e) -> String: return e["type"])
+	_check(names.call(4) == ["men_griffin", "ork_goblin", "men_spearman", "men_archer"],
+		"Ausgangslage: der Goblin (5) zieht vor den Speertraegern (4): %s" % str(names.call(4)))
+	bs._cast("haste", bs._p_stacks[2])
+	_check(names.call(4) == ["men_griffin", "men_archer", "ork_goblin", "men_spearman"],
+		"Eile zieht die Armbruster (4+3) vor, der Greif bleibt am Zug: %s" % str(names.call(4)))
+	bs._casts_left = 1
+	bs._cast("slow", bs._e_stacks[0])
+	_check(names.call(4) == ["men_griffin", "men_archer", "men_spearman", "ork_goblin"],
+		"Verlangsamen stellt den Goblin (5-3) hinten an: %s" % str(names.call(4)))
+	# Wer schon dran war, zieht durch Eile nicht nochmal.
+	bs._advance()
+	bs._casts_left = 1
+	bs._cast("haste", bs._p_stacks[0])
+	_check(names.call(3) == ["men_archer", "men_spearman", "ork_goblin"],
+		"Eile auf den Greif gibt ihm keinen zweiten Zug: %s" % str(names.call(3)))
+	_check(names.call(5)[3] == "men_griffin", "aber naechste Runde ist er Erster")
+	_check(bs._describe_stack(bs._p_stacks[0]).contains("Tempo %d" % (UnitType.speed_of("men_griffin") + 3)),
+		"die Werte nennen das neue Tempo")
+	# Ablauf: gilt die Eile nur noch diese Runde, zaehlt sie in der naechsten nicht.
+	bs._p_stacks[2]["status"]["beschleunigt"] = 1
+	var ahead: Array = bs._order(true).map(func(o) -> int: return int(o["speed"]) if o["side"] == 0 and o["idx"] == 2 else -1)
+	_check(ahead.max() == UnitType.speed_of("men_archer"), "ablaufende Eile zaehlt fuer die naechste Runde nicht")
+
+	# Die KI weiss es: Eile lohnt sich fuer sie dort, wo sie ueberholt.
+	var ai_own: Array = [{"type": "ork_goblin", "count": 40, "side": 1, "pos": Vector2i(6, 1)},
+		{"type": "ork_orc", "count": 20, "side": 1, "pos": Vector2i(6, 3)}]
+	var foe: Array = [{"type": "men_griffin", "count": 10, "side": 0, "pos": Vector2i(1, 1)}]
+	_check(BAI._overtakes("haste", ai_own[0], foe) > 0.0 and BAI._overtakes("bless", ai_own[0], foe) == 0.0,
+		"die KI erkennt, wen sie mit Eile ueberholt")
+	bs.queue_free()
+	await process_frame
+	_done.append("_test_tempo_spells")

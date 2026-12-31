@@ -175,6 +175,29 @@ const SPELL_SHARE := {
 }
 
 
+# Eile und Verlangsamen drehen seit It. 106 auch die Zugfolge um. Vor dem
+# Gegner zu ziehen ist so viel wert wie ein Segen, gemessen am kleineren der
+# beiden Stapel. Gebet bleibt draussen: es hebt alle zugleich.
+const OVERTAKE_SHARE := 0.10
+
+
+# Goldwert des wertvollsten Stapels, dessen Platz in der Zugfolge `id` auf `s`
+# umdreht. `others` = die Gegenseite von `s`.
+static func _overtakes(id: String, s: Dictionary, others: Array) -> float:
+	if id != "haste" and id != "slow":
+		return 0.0
+	var before: int = UnitType.speed_of(String(s["type"])) + Fx.spd_mod(s)
+	var after: int = before + (Fx.HASTE_SPD_BONUS if id == "haste" else -Fx.SLOW_SPD_MALUS)
+	var best: float = 0.0
+	for o in others:
+		if int(o["count"]) <= 0:
+			continue
+		var t: int = UnitType.speed_of(String(o["type"])) + Fx.spd_mod(o)
+		if (before <= t and after > t) if id == "haste" else (before >= t and after < t):
+			best = maxf(best, minf(gold_of(s), gold_of(o)))
+	return best
+
+
 # Der lohnendste Zauber: {"spell": id, "on": Stapel} oder {} = keiner.
 static func choose_spell(spells: Array, power: int, own: Array, foes: Array) -> Dictionary:
 	var best: Dictionary = {}
@@ -205,7 +228,8 @@ static func choose_spell(spells: Array, power: int, own: Array, foes: Array) -> 
 				v = float(mini(back, maxi(0, lost))) / float(maxi(1, hp)) \
 					* float(UnitType.cost_of(String(s["type"])))
 			elif not st.is_empty() and not Fx.has(s, String(st["status"])):
-				v = gold_of(s) * float(SPELL_SHARE.get(id, 0.0))
+				v = gold_of(s) * float(SPELL_SHARE.get(id, 0.0)) \
+					+ OVERTAKE_SHARE * _overtakes(id, s, foes if friendly else own)
 			if not Spl.needs_target(id):
 				sum += v
 				v = sum

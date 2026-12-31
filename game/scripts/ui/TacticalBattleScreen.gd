@@ -290,8 +290,7 @@ func set_battle(ctx: Dictionary) -> void:
 	_last_luck = 1.0
 	_log_unhandled_abilities()
 	_place_stacks()
-	_rebuild_order()
-	_active_slot = 0
+	_start_order()
 	if _flee_btn != null:
 		_flee_btn.visible = _allow_flee
 	_refresh_surrender_button()
@@ -540,8 +539,7 @@ func _end_tactics() -> void:
 	# Reihenfolge neu, damit ein leer gelaufener Slot nicht haengt; die
 	# Positionen haben die Initiative nicht veraendert, aber das ist die
 	# einzige Stelle, die _turn_order und _active_slot konsistent setzt.
-	_rebuild_order()
-	_active_slot = 0
+	_start_order()
 	_refresh()
 	_step()
 
@@ -576,8 +574,26 @@ func _tactics_tap(cell: Vector2i) -> void:
 	_refresh()
 
 
-func _rebuild_order() -> void:
+# Mitten in der Runde neu ordnen: jemand hat gewartet, ist gefallen, oder ein
+# Zauber hat das Tempo geaendert (It. 106). Wer schon dran war und wer gerade
+# zieht, bleibt stehen - nur der Rest sortiert sich. So kann Eile niemanden
+# zweimal ziehen lassen und Verlangsamen niemandem den Zug nehmen.
+#
+# `release`: der aktive Stapel wartet und stellt sich hinten wieder an.
+func _rebuild_order(release: bool = false) -> void:
+	var out: Array = _turn_order.slice(0, _active_slot + (0 if release else 1))
+	var fixed: Dictionary = {}
+	for slot in out:
+		fixed[Vector2i(slot["side"], slot["idx"])] = true
+	for slot in _order(false):
+		if not fixed.has(Vector2i(slot["side"], slot["idx"])):
+			out.append(slot)
+	_turn_order = out
+
+
+func _start_order() -> void:
 	_turn_order = _order(false)
+	_active_slot = 0
 
 
 # HoMM-aehnliches Warten: Stacks, die gewartet haben, rutschen ans Ende der
@@ -589,14 +605,15 @@ func _rebuild_order() -> void:
 # Platz vor, _active_slot aber nicht - fiel ein Trupp, der schon dran war,
 # verlor ein anderer seinen Zug. Gemessen 93 von rund 2000 Zuegen.
 #
-# `next_round`: die Reihenfolge der kommenden Runde, dort wartet noch keiner.
+# `next_round`: die Reihenfolge der kommenden Runde. Dort wartet noch keiner,
+# und Zauber, die mit dieser Runde ablaufen, zaehlen nicht mehr.
 func _order(next_round: bool) -> Array:
 	var out: Array = []
 	for side in 2:
 		var arr: Array = _p_stacks if side == 0 else _e_stacks
 		for i in range(arr.size()):
 			out.append({"side": side, "idx": i,
-				"speed": UnitType.speed_of(String(arr[i]["type"])),
+				"speed": _tempo_of(arr[i], 1 if next_round else 0),
 				"waited": not next_round and bool(arr[i].get("waited", false))})
 	out.sort_custom(func(a, b) -> bool:
 		if a["waited"] != b["waited"]:
@@ -607,6 +624,11 @@ func _order(next_round: bool) -> Array:
 			return int(a["side"]) < int(b["side"])
 		return int(a["idx"]) < int(b["idx"]))
 	return out
+
+
+# Tempo samt Eile, Verlangsamen und Gebet - fuer Reichweite UND Reihenfolge.
+func _tempo_of(s: Dictionary, rounds_ahead: int = 0) -> int:
+	return UnitType.speed_of(String(s["type"])) + Fx.spd_mod(s, rounds_ahead)
 
 
 func _stack_of(slot: Dictionary) -> Dictionary:
@@ -720,8 +742,7 @@ func _next_round() -> void:
 	# Katapult - beides einmal pro Runde, bevor die Stacks ziehen.
 	_tower_shot()
 	_catapult_shot()
-	_rebuild_order()
-	_active_slot = 0
+	_start_order()
 	_step()
 
 
@@ -904,7 +925,7 @@ func _build_reachable() -> void:
 		return
 	# M8: Beschleunigen/Verlangsamen aendern die Reichweite. Minimum 1,
 	# sonst kann ein Stack durch Verlangsamen komplett festkleben.
-	var spd: int = _reach_of(UnitType.speed_of(String(st["type"])) + Fx.spd_mod(st))
+	var spd: int = _reach_of(_tempo_of(st))
 	var blocked: Array = []
 	for s in _p_stacks:
 		if Vector2i(s["pos"]) != start and int(s["count"]) > 0:
@@ -1625,6 +1646,7 @@ func _cast_no_target(spell_id: String, side: int = 0) -> void:
 		Vfx.popup(_fx, Vector2i(s["pos"]), Spl.display_name(spell_id),
 			Color(0.75, 0.70, 1.0))
 		hit += 1
+	_rebuild_order()
 	_set_action("%s%s auf %d Stapel, %d Runden%s" % [_caster(side),
 		Spl.display_name(spell_id), hit, int(st["rounds"]), _mana_note(side)])
 	_refresh_spell_button()
@@ -1712,6 +1734,7 @@ func _cast(spell_id: String, target: Dictionary, side: int = 0) -> void:
 	var st: Dictionary = Spl.status_of(spell_id)
 	if not st.is_empty():
 		Fx.add(target, String(st["status"]), int(st["rounds"]))
+		_rebuild_order()
 		Vfx.popup(_fx, Vector2i(target["pos"]), name, Color(0.75, 0.70, 1.0))
 		msg = "%s auf %s: %s für %d Runden" % [name,
 			UnitType.name_of(String(target["type"])),
@@ -2208,7 +2231,7 @@ func _describe_stack(s: Dictionary) -> String:
 	return "%d x %s: Angriff %d, Verteidigung %d, Leben %d von %d, Tempo %d%s" % [
 		int(s["count"]), UnitType.name_of(uid), int(UnitType.get_type(uid).get("att", 0)),
 		int(UnitType.get_type(uid).get("def", 0)), int(s["top_hp"]), UnitType.hp_of(uid),
-		UnitType.speed_of(uid), shots]
+		_tempo_of(s), shots]
 
 
 func _draw_lbl(ctr: Vector2, txt: String, cell: float) -> void:
@@ -2476,7 +2499,7 @@ func _ai_turn() -> void:
 			# Wie der Warten-Knopf des Spielers: spaeter in der Runde.
 			estack["waited"] = true
 			_set_action("Gegnerischer %s wartet und zieht später in der Runde." % atk_s)
-			_rebuild_order()
+			_rebuild_order(true)
 			_wait_for_fx(_step)
 			return
 		"shoot":
@@ -2562,7 +2585,7 @@ func _line_of_fire(from: Vector2i, to: Vector2i) -> Dictionary:
 func _reach_now(s: Dictionary) -> int:
 	if Fx.blocks_move(s):
 		return 0
-	return _reach_of(UnitType.speed_of(String(s["type"])) + Fx.spd_mod(s))
+	return _reach_of(_tempo_of(s))
 
 
 # Alle Felder, auf denen ein ANDERER lebender Stapel steht.
@@ -2878,7 +2901,7 @@ func _on_wait() -> void:
 	active["waited"] = true
 	_set_action("%s wartet und zieht später in der Runde."
 		% UnitType.name_of(String(active["type"])))
-	_rebuild_order()
+	_rebuild_order(true)
 	if _check_end(): return
 	# Kein _advance: rebuild hat den Warter ans Ende geschoben, der neue
 	# Stack auf _active_slot ist der naechste Handler.

@@ -87,8 +87,9 @@ const AOE_FLAG := "death_cloud_aoe_small"
 const AOE_FRACTION: float = 0.5
 
 
-static func has(stack: Dictionary, name: String) -> bool:
-	return int((stack.get("status", {}) as Dictionary).get(name, 0)) > 0
+# `rounds_ahead`: gilt es in so vielen Runden noch?
+static func has(stack: Dictionary, name: String, rounds_ahead: int = 0) -> bool:
+	return int((stack.get("status", {}) as Dictionary).get(name, 0)) > rounds_ahead
 
 
 static func add(stack: Dictionary, name: String, rounds: int) -> void:
@@ -160,13 +161,13 @@ static func def_mod(stack: Dictionary) -> int:
 # Geschwindigkeits-Aenderung (M8). Beschleunigen und Verlangsamen heben
 # sich gegenseitig auf, statt sich zu stapeln - so kann ein Zauberduell
 # nicht in absurde Werte laufen.
-static func spd_mod(stack: Dictionary) -> int:
+static func spd_mod(stack: Dictionary, rounds_ahead: int = 0) -> int:
 	var m: int = 0
-	if has(stack, HASTENED):
+	if has(stack, HASTENED, rounds_ahead):
 		m += HASTE_SPD_BONUS
-	if has(stack, SLOWED):
+	if has(stack, SLOWED, rounds_ahead):
 		m -= SLOW_SPD_MALUS
-	if has(stack, PRAYED):
+	if has(stack, PRAYED, rounds_ahead):
 		m += PRAYER_STAT_BONUS
 	return m
 
