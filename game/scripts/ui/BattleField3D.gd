@@ -97,6 +97,20 @@ const PICKED_RING := Color(0.55, 0.85, 1.0, 0.95)
 const OBSTACLE_MODEL := {0: "ob_stone", 1: "ob_log", 2: "ob_bush",
 	3: "ob_swamp", 4: "ob_wall"}
 
+# Animierte Kreaturen (It. 107, tools/gen_anim.py): eigene Figur je Stapel
+# mit Skelett statt MultiMesh. Wer hier keine Datei hat, steht wie bisher als
+# starres Modell da - so laesst sich der Satz nach und nach umstellen.
+const ACTOR_PATH := "res://assets/models/anim/%s.glb"
+# Das Rauschen aus Scene3D wandert bei bewegten Teilen sichtbar ueber die
+# Haut. Statt seiner nur die mittlere Abdunklung, damit beide Saetze gleich
+# hell sind.
+const ACTOR_SHADE := 0.78
+# So weit geht die Figur beim Schlag auf den Gegner zu (starre: 0.34).
+const ACTOR_LUNGE := 0.55
+const FLY_LIFT := 0.45
+# Schritte je Feld; Fluegel schlagen in ihrem eigenen Takt.
+const WALK_SPEED := 1.7
+
 # Blickrichtung: die Modelle schauen im glb nach +Z (zur Kamera). Eine
 # Drehung um Y bildet +Z auf (sin a, 0, cos a) ab - fuer +X also +90 Grad.
 # Spieler steht links und schaut nach rechts, der Gegner umgekehrt.
@@ -132,6 +146,9 @@ const HOVER := 0.10
 
 var _figures: Dictionary = {}
 var _clock: float = 0.0
+# Stapel-Kennung -> {node, rig, player, type, clip, act, yaw, turn, face}
+var _actors: Dictionary = {}
+static var _actor_scenes: Dictionary = {}
 static var _noise_cache: Texture2D = null
 
 var _built: bool = false
@@ -428,6 +445,7 @@ func refresh(ctx: Dictionary) -> void:
 			else float(hash3(cell.x, cell.y, sd) % 360) * PI / 180.0
 		add.call(model, cell, 0.0, rot, Color.WHITE)
 
+	var seen: Dictionary = {}
 	for s in (ctx.get("stacks", []) as Array):
 		var sd2: Dictionary = s as Dictionary
 		var cell2: Vector2i = sd2["pos"]
@@ -437,6 +455,13 @@ func refresh(ctx: Dictionary) -> void:
 		# darunter bleibt auf dem FELD - er sagt, wo der Stapel steht, nicht
 		# wo seine Figur gerade ist.
 		var off: Vector2 = sd2.get("offset", Vector2.ZERO)
+		if sd2.has("id") and has_actor(String(sd2["type"])):
+			seen[String(sd2["id"])] = true
+			_show_actor(sd2, side)
+			if not sd2.has("fall"):
+				ring.append({"pos": _cell_pos(cell2), "color": PICKED_RING if cell2 == picked
+					else ACTIVE_RING if bool(sd2.get("active", false)) else SIDE_COLOR[side]})
+			continue
 		if not per_model.has(String(sd2.get("type", ""))):
 			per_model[String(sd2.get("type", ""))] = []
 		(per_model[String(sd2.get("type", ""))] as Array).append({
@@ -456,6 +481,10 @@ func refresh(ctx: Dictionary) -> void:
 		if cell2 == picked:
 			rc = PICKED_RING
 		ring.append({"pos": _cell_pos(cell2), "color": rc})
+	for id in _actors.keys():
+		if not seen.has(id):
+			(_actors[id]["node"] as Node3D).queue_free()
+			_actors.erase(id)
 	if not ring.is_empty():
 		per_model["marker_ring"] = ring
 
@@ -474,6 +503,108 @@ func refresh(ctx: Dictionary) -> void:
 func _process(delta: float) -> void:
 	_clock += delta
 	_breathe()
+	for a in _actors.values():
+		if String(a["act"]) == "" and String(a["clip"]) != "idle" \
+				and (a["player"] as AnimationPlayer).current_animation == "idle":
+			a["clip"] = "idle"
+		var node: Node3D = a["node"]
+		node.rotation.y = lerp_angle(node.rotation.y, float(a["face"]), minf(1.0, delta * 14.0))
+		# In Ruhe steht sie schraeg wie das starre Modell, in Bewegung gerade.
+		var goal: float = float(a["yaw"]) if String(a["clip"]) in ["", "idle", "hit", "die"] else 0.0
+		a["turn"] = move_toward(float(a["turn"]), goal, delta * 4.0)
+		(a["rig"] as Node3D).rotation.y = float(a["turn"])
+
+
+static func has_actor(uid: String) -> bool:
+	if not _actor_scenes.has(uid):
+		var path: String = ACTOR_PATH % uid
+		_actor_scenes[uid] = load(path) if ResourceLoader.exists(path) else null
+	return _actor_scenes[uid] != null
+
+
+func _make_actor(uid: String) -> Dictionary:
+	var node: Node3D = (_actor_scenes[uid] as PackedScene).instantiate()
+	add_child(node)
+	node.scale = Vector3.ONE * figure_scale(uid)
+	var player: AnimationPlayer = node.find_children("*", "AnimationPlayer", true, false)[0]
+	for loop in ["idle", "walk"]:
+		player.get_animation(loop).loop_mode = Animation.LOOP_LINEAR
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		var m: Mesh = (mi as MeshInstance3D).mesh
+		if not m.has_meta("shaded"):
+			m.set_meta("shaded", true)
+			for i in range(m.get_surface_count()):
+				var mat := m.surface_get_material(i) as StandardMaterial3D
+				if mat != null:
+					mat.albedo_color = Color(mat.albedo_color.srgb_to_linear() * ACTOR_SHADE, 1.0).linear_to_srgb()
+	var rig: Node3D = node.find_child("rig", true, false)
+	return {"node": node, "rig": rig, "player": player, "type": uid, "clip": "",
+		"act": "", "yaw": rig.rotation.y, "turn": rig.rotation.y, "face": 0.0}
+
+
+func _show_actor(s: Dictionary, side: int) -> void:
+	var id: String = String(s["id"])
+	var uid: String = String(s["type"])
+	if _actors.has(id) and String(_actors[id]["type"]) != uid:
+		(_actors[id]["node"] as Node3D).queue_free()
+		_actors.erase(id)
+	if not _actors.has(id):
+		_actors[id] = _make_actor(uid)
+		(_actors[id]["node"] as Node3D).rotation.y = FACING[side]
+	var a: Dictionary = _actors[id]
+	var act: Dictionary = s.get("act", {})
+	var clip: String = String(act.get("clip", ""))
+	var off: Vector2 = s.get("offset", Vector2.ZERO)
+	var lift: float = 0.0
+	if clip == "attack":
+		off *= ACTOR_LUNGE
+	elif clip == "walk" and bool(s.get("flying", false)):
+		lift = FLY_LIFT * minf(1.0, off.length() * 1.2)
+	elif clip == "die":
+		# Liegen bleiben, erst zum Schluss versinken.
+		lift = -0.6 * smoothstep(0.78, 1.0, float(s.get("fall", 0.0)))
+	var node: Node3D = a["node"]
+	node.position = _cell_pos(s["pos"]) + Vector3(off.x * CELL, lift, off.y * CELL * ROW)
+	# Wer schlaegt oder geht, schaut dorthin; sonst zum Gegner hinueber.
+	# Gefallene behalten ihre Richtung.
+	if act.has("dir") and Vector2i(act["dir"]) != Vector2i.ZERO:
+		var d: Vector2i = act["dir"]
+		a["face"] = atan2(float(d.x), float(d.y) * ROW)
+	elif clip != "die" and not (clip == "" and String(a["clip"]) == "attack"):
+		a["face"] = FACING[side]
+	a["fly"] = bool(s.get("flying", false))
+	_play(a, clip, float(act.get("sec", 0.0)), hash(id))
+
+
+# Nur beim WECHSEL starten: refresh kommt bei laufenden Effekten jedes Bild.
+# Schlag und Zucken laufen zu Ende, auch wenn der Effekt schon weg ist.
+func _play(a: Dictionary, clip: String, sec: float, phase: int) -> void:
+	if clip == String(a["act"]) and String(a["clip"]) != "":
+		return
+	a["act"] = clip
+	var p: AnimationPlayer = a["player"]
+	if clip == "":
+		if String(a["clip"]) in ["attack", "hit"] and p.is_playing():
+			p.clear_queue()
+			p.queue("idle")
+			return
+		var fresh: bool = String(a["clip"]) == ""
+		a["clip"] = "idle"
+		p.play("idle", 0.15)
+		if fresh:
+			# Nicht im Gleichtakt atmen.
+			p.seek(float(absi(phase) % 100) * 0.01 * p.get_animation("idle").length, true)
+		return
+	a["clip"] = clip
+	var speed: float = 1.0
+	if clip == "die":
+		speed = 1.25
+	elif clip != "walk":
+		speed = p.get_animation(clip).length / maxf(sec, 0.05)
+	else:
+		speed = 1.0 if bool(a["fly"]) else WALK_SPEED
+	p.clear_queue()
+	p.play(clip, 0.07, speed)
 
 
 # Nur die Lage der hoechstens vierzehn Figuren, nicht das ganze Brett.

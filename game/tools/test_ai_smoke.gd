@@ -28,6 +28,13 @@ func _init() -> void:
 	for i in range(days):
 		wm.call("_on_end_turn")
 		await process_frame
+		# Ein entschiedener Kampf zeigt erst den letzten Schlag (It. 107).
+		# Ohne Effekte ist er sofort vorbei.
+		for ch in wm.get_children():
+			if "fx_speed" in ch:
+				ch.set("fx_speed", 0.0)
+				await process_frame
+				await process_frame
 
 	var turn: int = wm.get("_turn_number")
 	# Nicht auf ==30 pruefen: greift eine KI den Spieler an, oeffnet ein

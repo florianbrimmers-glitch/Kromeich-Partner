@@ -356,7 +356,10 @@ def biped(name, P, mats, arms="ready", legs="stride"):
                       mats["skin"], rot=(math.radians(-100), 0, 0), verts=5))
     pts = dict(head=head, handL=haL, handR=haR, shL=shL, shR=shR,
                chest=tv[2], pelvis=tv[0], waist=tv[1], top=top, tw=tw,
-               footL=lv[3], footR=lv[7])
+               footL=lv[3], footR=lv[7],
+               # Gelenke fuer die Animation (It. 107, gen_anim.py).
+               hipL=lv[1], hipR=lv[5], kneeL=lv[2], kneeR=lv[6],
+               elL=elL, elR=elR, neck=tv[3])
     return parts, pts
 
 
@@ -826,7 +829,7 @@ def quadruped(name, Q, mats, gait=0.12):
                           mats["legs"], squash=(1, 1.15, 0.7), subdiv=1))
     pts = dict(withers=(0, sh_y + G * 0.2, zb + G * 0.95), neck=n2,
                rump=v[1], tail=v[0], chest=v[3], mid=v[2], zb=zb,
-               hooves=hooves)
+               hooves=hooves, neck0=n0, limbs=[lv_ for lv_, _r in legs])
     return parts, pts
 
 

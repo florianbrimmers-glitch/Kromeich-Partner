@@ -40,6 +40,8 @@ func _init() -> void:
 	await _test_instance_colors_enabled()
 	await _test_field_places_everything()
 	await _test_screen_integration()
+	await _test_actors()
+	await _test_last_blow()
 
 	var missing: Array = []
 	for m in get_method_list():
@@ -502,3 +504,83 @@ func _test_screen_integration() -> void:
 func _count(model: String) -> int:
 	var mmi = _f._multi.get(model)
 	return 0 if mmi == null else (mmi as MultiMeshInstance3D).multimesh.instance_count
+
+
+const ANIMATED := ["men_spearman", "men_griffin"]
+const Screen := preload("res://scripts/ui/TacticalBattleScreen.gd")
+
+
+# Animierte Figuren (It. 107): alle fuenf Bewegungen da, gleich gross wie das
+# starre Modell, und jede Figur tut, was ihr Stapel tut.
+func _test_actors() -> void:
+	print("== Animierte Figuren ==")
+	for uid in ANIMATED:
+		_check(Field.has_actor(uid), "%s hat eine animierte Figur" % uid)
+		var a: Dictionary = _f._make_actor(uid)
+		var p: AnimationPlayer = a["player"]
+		var lacks: Array = ["idle", "walk", "attack", "hit", "die"].filter(
+			func(c) -> bool: return not p.has_animation(c))
+		_check(lacks.is_empty(), "%s: alle Bewegungen da (fehlen: %s)" % [uid, str(lacks)])
+		var mi: MeshInstance3D = a["node"].find_children("*", "MeshInstance3D", true, false)[0]
+		var h: float = mi.mesh.get_aabb().size.y
+		var still: float = (_f._meshes[uid] as Mesh).get_aabb().size.y
+		_check(absf(h - still) < 0.04, "%s: so gross wie das starre Modell (%.2f / %.2f)" % [uid, h, still])
+		_check(mi.mesh.get_surface_count() <= 10, "%s: hoechstens 10 Materialien (%d)" % [uid, mi.mesh.get_surface_count()])
+		a["node"].free()
+	_check(not Field.has_actor("gibt_es_nicht"), "unbekannte Kreatur faellt auf das starre Modell zurueck")
+
+	var spear := {"id": "0/0", "pos": Vector2i(1, 1), "side": 0, "type": "men_spearman", "act": {}}
+	var gob := {"id": "1/0", "pos": Vector2i(6, 1), "side": 1, "type": "ork_goblin", "act": {}}
+	var show := func(list: Array) -> void:
+		_f.refresh({"cols": 8, "rows": 8, "terrain": 0, "seed": 1, "stacks": list})
+	show.call([spear, gob])
+	_check(_f._actors.size() == 1 and _f._actors.has("0/0"), "nur der Speertraeger bekommt eine eigene Figur")
+	_check((_f._multi["ork_goblin"] as MultiMeshInstance3D).multimesh.instance_count == 1, "der Goblin steht weiter als Modell da")
+	var a: Dictionary = _f._actors["0/0"]
+	var p: AnimationPlayer = a["player"]
+	_check(p.current_animation == "idle", "ohne Auftrag steht er (%s)" % p.current_animation)
+	spear["act"] = {"clip": "walk", "sec": 0.6, "dir": Vector2i(0, 1)}
+	show.call([spear, gob])
+	_check(p.current_animation == "walk" and absf(float(a["face"])) < 0.01, "er geht und schaut in Laufrichtung")
+	spear["act"] = {"clip": "attack", "sec": 0.52, "dir": Vector2i(1, 0)}
+	show.call([spear, gob])
+	_check(p.current_animation == "attack" and absf(p.get_animation("attack").length / p.get_playing_speed() - 0.52) < 0.02,
+		"der Schlag dauert so lange wie der Effekt")
+	p.advance(0.2)
+	var at: float = p.current_animation_position
+	show.call([spear, gob])
+	_check(p.current_animation_position >= at, "ein neues Bild startet ihn nicht von vorn")
+	spear["act"] = {}
+	show.call([spear, gob])
+	_check(p.current_animation == "attack", "ein Schlag wird zu Ende gefuehrt")
+	p.advance(2.0)
+	p.advance(0.1)
+	await process_frame
+	_check(p.current_animation == "idle", "danach steht er wieder (%s)" % p.current_animation)
+	show.call([gob])
+	_check(_f._actors.is_empty(), "wer weg ist, hinterlaesst keine Figur")
+	await process_frame
+	_done.append("_test_actors")
+
+
+# Der letzte Schlag ist noch zu sehen, bevor der Kampfschirm zugeht (It. 107).
+func _test_last_blow() -> void:
+	print("== Letzter Schlag ==")
+	var bs = Screen.new()
+	root.add_child(bs)
+	await process_frame
+	bs.set_battle({"player_stacks": [{"type": "men_griffin", "count": 50}],
+		"enemy_stacks": [{"type": "men_spearman", "count": 1}], "seed": 1, "terrain_id": 0})
+	var got: Array = []
+	bs.battle_finished.connect(func(r: Dictionary) -> void: got.append(r["outcome"]))
+	bs._fx.clear()
+	bs._e_stacks[0]["pos"] = Vector2i(bs._p_stacks[0]["pos"]) + Vector2i(1, 0)
+	bs._melee_exchange(bs._p_stacks[0], bs._e_stacks[0])
+	_check(bs._check_end() and got.is_empty(), "der Kampf ist entschieden, aber noch nicht zu")
+	_check(bs._field3d_ctx()["stacks"].size() == 2, "der Gefallene steht noch im Bild")
+	for i in 30:
+		bs._process(0.1)
+	_check(got == ["victory"], "danach kommt das Ergebnis, genau einmal (%s)" % str(got))
+	bs.queue_free()
+	await process_frame
+	_done.append("_test_last_blow")

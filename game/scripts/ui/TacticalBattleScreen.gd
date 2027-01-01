@@ -402,9 +402,12 @@ func _melee_exchange(attacker: Dictionary, target: Dictionary) -> String:
 	var t_pos: Vector2i = Vector2i(target["pos"])
 	# Laeuft noch ein Anmarsch? Dann erst danach zuschlagen.
 	var march: float = Vfx.time_left_of(_fx, Vfx.MOVE)
-	Vfx.spawn(_fx, Vfx.LUNGE, {"from": a_pos, "to": t_pos, "delay": march})
+	var a_anim: bool = _animated(a_uid)
+	var t_anim: bool = _animated(t_uid)
+	Vfx.spawn(_fx, Vfx.LUNGE, {"from": a_pos, "to": t_pos, "delay": march,
+		"dur": Vfx.lunge_sec(a_anim)})
 	Sound.play("melee_hit")
-	_fx_delay = march + Vfx.lunge_delay()
+	_fx_delay = march + Vfx.lunge_delay(a_anim)
 	# Leergeschossene Fernkaempfer schlagen mit Malus zu (M4 Teil 3).
 	var a_ranged: bool = UnitType.is_ranged(a_uid)
 	var hits: int = Abil.attacks_per_turn(a_uid, false)
@@ -449,9 +452,11 @@ func _melee_exchange(attacker: Dictionary, target: Dictionary) -> String:
 			# Der Konter kommt NACH dem Treffer, sonst liegen beide Zahlen
 			# im selben Frame uebereinander.
 			var back_delay: float = _fx_delay
-			_fx_delay = back_delay + Vfx.DUR[Vfx.IMPACT]
+			var gap: float = maxf(Vfx.DUR[Vfx.IMPACT], Vfx.lunge_delay(t_anim) + 0.06)
+			_fx_delay = back_delay + gap
 			Vfx.spawn(_fx, Vfx.LUNGE, {"from": t_pos, "to": a_pos,
-				"delay": back_delay + Vfx.DUR[Vfx.IMPACT] - Vfx.lunge_delay()})
+				"delay": back_delay + gap - Vfx.lunge_delay(t_anim),
+				"dur": Vfx.lunge_sec(t_anim)})
 			counter_kill += _apply_dmg(attacker, rdmg)
 			_fx_delay = back_delay
 	_fx_delay = 0.0
@@ -900,6 +905,7 @@ var _pending_fn: Callable = Callable()
 
 
 func _process(delta: float) -> void:
+	_tick_end(delta)
 	if not _fx.is_empty():
 		if Vfx.advance(_fx, delta, fx_speed) and _grid_area != null:
 			_grid_area.queue_redraw()
@@ -1218,12 +1224,13 @@ func _field3d_ctx() -> Dictionary:
 	if not active.is_empty():
 		active_pos = Vector2i(active["pos"])
 	for arr in [_p_stacks, _e_stacks]:
-		for st in arr:
-			var sd: Dictionary = st as Dictionary
+		for i in range(arr.size()):
+			var sd: Dictionary = arr[i] as Dictionary
 			if int(sd["count"]) <= 0:
 				continue
 			var pos: Vector2i = Vector2i(sd["pos"])
 			stacks.append({
+				"id": "%d/%d" % [int(sd["side"]), i], "act": _stack_act(pos),
 				"pos": pos, "type": String(sd["type"]),
 				"side": int(sd["side"]), "active": pos == active_pos,
 				# Ausfallschritt und Gleiten in ZELLEN statt Pixeln: die
@@ -1237,7 +1244,8 @@ func _field3d_ctx() -> Dictionary:
 	# noch um. Wartet der Effekt auf den Treffer, steht sie solange still.
 	for e in Vfx.of_kind(_fx, Vfx.DEATH):
 		stacks.append({"pos": Vector2i(e["at"]), "type": String(e["uid"]),
-			"side": int(e["side"]), "fall": Vfx.progress(e)})
+			"side": int(e["side"]), "fall": Vfx.progress(e), "id": _fallen_id(e),
+			"act": {} if Vfx.pending(e) else {"clip": "die", "sec": float(e["dur"])}})
 	var obst: Array = []
 	for ob in _obstacles:
 		var od: Dictionary = ob as Dictionary
@@ -1831,6 +1839,43 @@ func _stack_offset(sp: Vector2i, c: float) -> Vector2:
 	return off
 
 
+# Hat diese Kreatur im 3D-Kampf eigene Bewegungen (It. 107)? Dann brauchen
+# Schlag und Marsch mehr Zeit.
+func _animated(uid: String) -> bool:
+	return _field3d_on and _field3d != null and _field3d.has_actor(uid)
+
+
+# Was die Figur auf diesem Feld gerade tut: {clip, sec, dir} oder {} = stehen.
+func _stack_act(sp: Vector2i) -> Dictionary:
+	var hurt: Dictionary = {}
+	for e in _fx:
+		if Vfx.pending(e):
+			continue
+		match String(e.get("kind", "")):
+			Vfx.LUNGE:
+				if Vector2i(e["from"]) == sp:
+					return {"clip": "attack", "sec": float(e["dur"]),
+						"dir": Vector2i(e["to"]) - sp}
+			Vfx.MOVE:
+				if Vector2i(e["to"]) == sp:
+					return {"clip": "walk", "sec": float(e["dur"]),
+						"dir": sp - Vector2i(e["from"])}
+			Vfx.IMPACT:
+				if Vector2i(e["at"]) == sp:
+					hurt = {"clip": "hit", "sec": 0.34}
+	return hurt
+
+
+# Zu welchem Stapel gehoerte dieser Gefallene? Dieselbe Figur soll umfallen.
+func _fallen_id(e: Dictionary) -> String:
+	var arr: Array = _p_stacks if int(e["side"]) == 0 else _e_stacks
+	for i in range(arr.size()):
+		if int(arr[i]["count"]) <= 0 and Vector2i(arr[i]["pos"]) == Vector2i(e["at"]) \
+				and String(arr[i]["type"]) == String(e["uid"]):
+			return "%d/%d" % [int(e["side"]), i]
+	return "%d/%s/%s" % [int(e["side"]), e["at"], e["uid"]]
+
+
 # Kleine Schritte statt Gleiten (nur 3D), in Zellen Hoehe.
 func _stack_hop(sp: Vector2i) -> float:
 	for e in _fx:
@@ -2329,7 +2374,7 @@ func _on_grid_input(event: InputEvent) -> void:
 	if _reachable.has(cell) and cell != Vector2i(active["pos"]):
 		active["tiles_moved"] = int(_reachable.get(cell, 0))
 		Vfx.moved(_fx, Vector2i(active["pos"]), cell,
-			String(active["type"]), 0)
+			String(active["type"]), 0, _animated(String(active["type"])))
 		active["pos"] = cell
 		_set_action("%s zieht weiter." % UnitType.name_of(String(active["type"])))
 		_build_reachable()
@@ -2417,7 +2462,8 @@ func _try_attack_enemy(e_idx: int) -> void:
 		return
 	# Anmarsch zaehlt fuer den Jousting-Bonus.
 	active["tiles_moved"] = best_d
-	Vfx.moved(_fx, Vector2i(active["pos"]), best, String(active["type"]), 0)
+	Vfx.moved(_fx, Vector2i(active["pos"]), best, String(active["type"]), 0,
+		_animated(String(active["type"])))
 	active["pos"] = best
 	_set_action("%s rückt vor und greift %s an: %s"
 		% [atk_s, def_s, _melee_exchange(active, estack)])
@@ -2537,7 +2583,7 @@ func _ai_move(estack: Dictionary, to: Vector2i, dist_map: Dictionary) -> void:
 		return
 	# Anmarsch-Distanz merken (Jousting-Bonus).
 	estack["tiles_moved"] = int(dist_map.get(to, 0))
-	Vfx.moved(_fx, from, to, String(estack["type"]), 1)
+	Vfx.moved(_fx, from, to, String(estack["type"]), 1, _animated(String(estack["type"])))
 	estack["pos"] = to
 
 
@@ -2828,7 +2874,8 @@ func _apply_dmg(stack: Dictionary, dmg: int) -> int:
 	# selbst, damit _draw_effects die Einheit noch zeichnen kann, obwohl
 	# ihr count schon 0 ist.
 	if before > 0 and int(stack["count"]) <= 0:
-		Vfx.died(_fx, at, String(stack["type"]), side, _fx_delay)
+		Vfx.died(_fx, at, String(stack["type"]), side, _fx_delay,
+			_animated(String(stack["type"])))
 		Sound.play("death")
 	return killed
 
@@ -2871,8 +2918,30 @@ func _check_end() -> bool:
 		"enemy_remaining": _remaining_of(_e_stacks),
 	}
 	res["rounds"] = _round
-	battle_finished.emit(res)
+	# Den letzten Schlag noch zeigen (It. 107): bisher ging der Kampfschirm im
+	# selben Bild zu, in dem er fiel. Ohne Effekte (Tests) bleibt es sofort.
+	if fx_speed > 0.0 and Vfx.busy_time_left(_fx) > 0.0:
+		_end_result = res
+		_end_wait = Vfx.busy_time_left(_fx) + END_PAUSE
+	else:
+		battle_finished.emit(res)
 	return true
+
+
+const END_PAUSE := 0.55
+var _end_result: Dictionary = {}
+var _end_wait: float = 0.0
+
+
+func _tick_end(delta: float) -> void:
+	if _end_result.is_empty():
+		return
+	_end_wait -= delta * fx_speed
+	if _end_wait > 0.0 and fx_speed > 0.0:
+		return
+	var res: Dictionary = _end_result
+	_end_result = {}
+	battle_finished.emit(res)
 
 
 func _remaining_of(stacks: Array) -> Dictionary:

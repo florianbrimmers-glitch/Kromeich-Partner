@@ -133,7 +133,8 @@ static func busy_time_left(queue: Array) -> float:
 	for e in queue:
 		if not BLOCKING.has(String(e.get("kind", ""))):
 			continue
-		var left: float = float(e.get("dur", 0.0)) - float(e.get("t", 0.0))
+		# "hold": blockt kuerzer, als er zu sehen ist (liegende Gefallene).
+		var left: float = float(e.get("hold", e.get("dur", 0.0))) - float(e.get("t", 0.0))
 		if left > worst:
 			worst = left
 	return worst
@@ -273,13 +274,36 @@ static func lunge(queue: Array, from: Vector2i, to: Vector2i) -> void:
 
 
 static func died(queue: Array, at: Vector2i, uid: String, side: int,
-		delay: float = 0.0) -> void:
-	spawn(queue, DEATH, {"at": at, "uid": uid, "side": side, "delay": delay})
+		delay: float = 0.0, animated: bool = false) -> void:
+	var cfg: Dictionary = {"at": at, "uid": uid, "side": side, "delay": delay}
+	if animated:
+		cfg["dur"] = DIE_SEC
+		cfg["hold"] = DIE_HOLD
+	spawn(queue, DEATH, cfg)
 
 
-static func lunge_delay() -> float:
+# Zeiten der animierten Figuren (It. 107): Ausholen und Gehen brauchen mehr
+# Zeit als ein Ruck. Alle anderen behalten DUR.
+const STRIKE_SEC := 0.52
+const STEP_SEC := 0.20
+const DIE_SEC := 1.30
+const DIE_HOLD := 0.60
+
+
+static func lunge_sec(animated: bool) -> float:
+	return STRIKE_SEC if animated else float(DUR[LUNGE])
+
+
+static func move_sec(animated: bool, from: Vector2i, to: Vector2i) -> float:
+	if not animated:
+		return DUR[MOVE]
+	var d: Vector2i = (to - from).abs()
+	return clampf(STEP_SEC * (d.x + d.y), 0.30, 1.20)
+
+
+static func lunge_delay(animated: bool = false) -> float:
 	# Treffer auf dem Scheitel des Ausfallschritts.
-	return DUR[LUNGE] * 0.5
+	return lunge_sec(animated) * 0.5
 
 
 static func healed(queue: Array, at: Vector2i, amount: int) -> void:
@@ -297,8 +321,10 @@ static func wall_break(queue: Array, at: Vector2i) -> void:
 	spawn(queue, SHAKE, {"amp": 5.0})
 
 
-static func moved(queue: Array, from: Vector2i, to: Vector2i, uid: String, side: int) -> void:
-	spawn(queue, MOVE, {"from": from, "to": to, "uid": uid, "side": side})
+static func moved(queue: Array, from: Vector2i, to: Vector2i, uid: String, side: int,
+		animated: bool = false) -> void:
+	spawn(queue, MOVE, {"from": from, "to": to, "uid": uid, "side": side,
+		"dur": move_sec(animated, from, to)})
 
 
 # Unsichtbare Pause, die die Zugkette aufhaelt. Kein Zeichnen - der Screen
