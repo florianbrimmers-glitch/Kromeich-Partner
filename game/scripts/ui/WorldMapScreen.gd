@@ -590,7 +590,8 @@ var _pinch_anchor: Vector2 = Vector2.ZERO
 # `walk_step_sec` = Sekunden je Feld. 0 schaltet das Laufen ab und macht den
 # Zug synchron - so laufen Tests und der Durchspiel-Test (wie `fx_speed`
 # im Kampf).
-const WALK_STEP_SEC := 0.14
+# It. 109: 0.18 statt 0.14 - bei 0.14 flimmerten die Pferdebeine.
+const WALK_STEP_SEC := 0.18
 var walk_step_sec: float = WALK_STEP_SEC
 var _walking: bool = false
 var _walk_path: Array = []
@@ -2706,6 +2707,9 @@ func _map3d_rest() -> void:
 		or (_city_screen != null and _city_screen.visible)
 	_map3d_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED \
 		if hidden else SubViewport.UPDATE_ALWAYS
+	# Auch die Figuren halten still - ein besiegtes Monster faellt erst um,
+	# wenn man wieder hinsieht.
+	_map3d.process_mode = Node.PROCESS_MODE_DISABLED if hidden else Node.PROCESS_MODE_INHERIT
 
 
 # Seit It. 87 gleich in _ready: 3D ist der Standard.
@@ -2748,8 +2752,8 @@ func _map3d_apply() -> void:
 		_map3d_dirty = false
 		_map3d.refresh(_map3d_ctx())
 	if _walk_hero != null and _walk_shown:
-		_map3d.set_walker(_walk_pos, _facing_of(_walk_hero),
-			_walk_color, _walk_hop())
+		_map3d.set_walker(_walk_hero.get_instance_id(), _walk_pos, _facing_of(_walk_hero),
+			_walk_color, _hero_cloth(_walk_hero), _walk_pace() if _walking else 0.0)
 	else:
 		_map3d.hide_walker()
 	_map3d_camera()
@@ -3948,10 +3952,15 @@ func _facing_of(h: Hero) -> float:
 	return float(_facing.get(h.get_instance_id(), PI * 0.12))
 
 
-# Zwei Huepfer je Feld: die Figur ist starr, ohne das glitte sie wie ein
-# Spielstein.
-func _walk_hop() -> float:
-	return absf(sin(_walk_t * TAU)) * 0.07 if _walking else 0.0
+# Satteldecke, Schild und Wimpel (It. 109): wem gehoert der Reiter? Der Ring
+# darunter sagt zusaetzlich, welcher eigene Held gerade gewaehlt ist.
+func _hero_cloth(h: Hero) -> Color:
+	for e in _enemies:
+		if (e as Dictionary)["hero"] == h:
+			return _ai_ring_color(int((e as Dictionary)["owner_id"])).darkened(0.15)
+	# Blau: Gold ging auf Sand und weissem Pferd unter, Rot, Violett und Orange
+	# gehoeren den Gegnern.
+	return Color("#2456cf")
 
 
 func _hero_ring_color(h: Hero) -> Color:
@@ -6055,6 +6064,7 @@ func _map3d_ctx() -> Dictionary:
 			"rot": _facing_of(hh),
 			"front": _city_at(hh.position) >= 0,
 			"color": _hero_ring_color(hh),
+			"id": hh.get_instance_id(), "cloth": _hero_cloth(hh),
 		})
 	var enemies_out: Array = []
 	for e in _enemies:
@@ -6067,6 +6077,7 @@ func _map3d_ctx() -> Dictionary:
 		if fi >= 0 and fi < _fog_player.size() and int(_fog_player[fi]) == FOG_VISIBLE:
 			enemies_out.append({"pos": ep, "rot": _facing_of(eh),
 				"front": _city_at(ep) >= 0,
+				"id": eh.get_instance_id(), "cloth": _hero_cloth(eh),
 				"color": _ai_ring_color(int((e as Dictionary)["owner_id"]))})
 	# Reichweite: dieselbe Bedingung, nach der die 2D-Karte eine Kachel
 	# hell laesst (_costs <= mp und sichtbar).
@@ -6094,6 +6105,7 @@ func _map3d_ctx() -> Dictionary:
 		"faction_dirs": UnitArt.FACTION_DIRS,
 		"object_model": MAP3D_OBJECT_MODEL,
 		"reach": reach_out,
+		"walker": _walk_hero.get_instance_id() if _walk_hero != null else 0,
 	}
 
 

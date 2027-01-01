@@ -44,6 +44,7 @@ func _init() -> void:
 	await _test_screen_integration()
 	await _test_guard_labels()
 	await _test_views_do_not_share_a_world()
+	await _test_living_map()
 
 	var missing: Array = []
 	for m in get_method_list():
@@ -112,7 +113,7 @@ func _test_models_present() -> void:
 	_check(empty.is_empty(), "jede Ausstattungsart hat Modelle (leer: %s)" % str(empty))
 	# Die Kartenobjekte kommen aus mapobj.glb, nicht mehr aus den alten
 	# Klotz-Modellen in world.glb: das neue Windrad hat Fluegel.
-	var mill: Mesh = _view._meshes.get("obj_windmill")
+	var mill: Mesh = _view._meshes.get("spin_windmill")
 	_check(mill != null and mill.get_aabb().size.x > 0.5,
 		"Kartenobjekte im neuen Stil geladen (Windmuehle %.2f breit)"
 			% (mill.get_aabb().size.x if mill != null else 0.0))
@@ -494,3 +495,80 @@ func _ctx(tiles: Array, w: int, h: int, fog: Array) -> Dictionary:
 	return {"tiles": tiles, "width": w, "height": h, "fog": fog, "seed": 1,
 		"cities": [], "objects": [], "monsters": [], "heroes": [], "enemies": [],
 		"faction_dirs": UnitArt.FACTION_DIRS, "object_model": {}}
+
+
+# Bewegte Figuren auf der Karte (It. 109).
+func _test_living_map() -> void:
+	print("== Bewegte Figuren ==")
+	var v = Map3D.new()
+	root.add_child(v)
+	await process_frame
+	var w := 8
+	var tiles: Array = []
+	tiles.resize(w * w)
+	tiles.fill(0)
+	var fog: Array = []
+	fog.resize(w * w)
+	fog.fill(2)
+	var ctx := {"width": w, "height": w, "tiles": tiles, "fog": fog, "seed": 1, "walker": 0,
+		"object_model": {9: "obj_windmill"}, "objects": [{"pos": Vector2i(6, 6), "kind": 9}],
+		"monsters": [{"pos": Vector2i(2, 2), "unit": "ork_goblin", "color": Color.RED},
+			{"pos": Vector2i(4, 2), "unit": "men_cavalier", "color": Color.RED}],
+		"heroes": [{"id": 77, "pos": Vector2i(1, 5), "color": Color.WHITE, "cloth": Color.BLUE, "rot": 0.0}],
+		"enemies": []}
+	v.refresh(ctx)
+	_check(v._actors.size() == 3 and v._actors.has("m2,2") and v._actors.has("h77"),
+		"Held und sichtbare Monster bewegen sich (%s)" % str(v._actors.keys()))
+	_check((v._actors["h77"]["node"] as Node3D).scale.x > (v._actors["m4,2"]["node"] as Node3D).scale.x * 1.2,
+		"der Held ist groesser als ein Kavalier, der als Monster dasteht")
+	var hero: Node3D = v._actors["h77"]["node"]
+	_check(v._actors["h77"]["dye"] == Color.BLUE and not v._actors["m4,2"].has("dye"),
+		"nur der Held traegt die Farbe seines Besitzers")
+
+	# Losreiten: dieselbe Figur, sie galoppiert, und beim Ankommen steht sie.
+	ctx["walker"] = 77
+	var heroes: Array = ctx["heroes"]
+	ctx["heroes"] = []
+	v.refresh(ctx)
+	v.set_walker(77, Vector2(1.5, 5.0), 1.0, Color.WHITE, Color.BLUE, 0.18)
+	_check(v._actors["h77"]["node"] == hero and String(v._actors["h77"]["act"]) == "walk",
+		"wer losreitet, behaelt seine Figur und galoppiert")
+	_check(is_equal_approx(hero.position.x, 1.5), "und ist dort, wo der Schirm ihn hinstellt")
+	ctx["walker"] = 0
+	ctx["heroes"] = heroes
+	v.refresh(ctx)
+	v.hide_walker()
+	_check(v._actors["h77"]["node"] == hero and String(v._actors["h77"]["act"]) == "idle"
+		and not bool(v._actors["h77"]["hidden"]), "angekommen steht er wieder")
+
+	# Besiegt: faellt um, statt zu verschwinden. Im Nebel: einfach weg.
+	(ctx["monsters"] as Array).remove_at(0)
+	v.refresh(ctx)
+	_check(v._falling.size() == 1 and not v._actors.has("m2,2"), "ein besiegtes Monster faellt um")
+	for i in 20:
+		v._process(0.1)
+	_check(v._falling.is_empty(), "und bleibt nicht liegen")
+	fog[2 * w + 4] = 1
+	v.refresh(ctx)
+	_check(v._falling.is_empty() and not v._actors.has("m4,2")
+		and (v._multi["men_cavalier"] as MultiMeshInstance3D).multimesh.instance_count == 1,
+		"ausser Sicht wird es zum starren Abbild, ohne umzufallen")
+
+	# Ausserhalb des Bildes ruht die Figur.
+	v.look_at_map(Vector2(40, 40), 6.0)
+	v._process(0.01)
+	_check(not hero.visible and not (v._actors["h77"]["player"] as AnimationPlayer).active,
+		"ausserhalb des Bildes rechnet niemand")
+
+	# Ueber _spin_pose statt MultiMesh: headless merkt sich das keine Lagen.
+	var mill: Dictionary = v._spinning["spin_windmill"][0]
+	var before: Transform3D = v._spin_pose(mill)
+	v._process(0.5)
+	_check(not before.basis.is_equal_approx(v._spin_pose(mill).basis)
+		and before.origin.is_equal_approx(v._spin_pose(mill).origin),
+		"die Muehle dreht sich um ihre Nabe")
+	v.refresh({"width": w, "height": w, "tiles": tiles.map(func(_t) -> int: return 4), "fog": fog, "seed": 2})
+	_check(v._actors.is_empty() and v._falling.is_empty(), "eine neue Karte beginnt leer")
+	v.queue_free()
+	await process_frame
+	_done.append("_test_living_map")

@@ -205,20 +205,24 @@ def windmill():
            ck.cone_roof(0.16, 0.20, "#8a3a2e", 0, 0.05, 0.50, verts=14)]
     out += ck.door(0, -0.12, 0.0, 0.07, 0.11, STONE_DARK, WOOD_DARK)
     out += ck.window(0, -0.10, 0.30, 0.05, 0.06, STONE_DARK, GLOW)
-    hub = (0, -0.11, 0.48)
+    # Die Fluegel sind ein eigenes Modell um den Nullpunkt (It. 109):
+    # WorldMap3D.SPIN setzt sie an die Nabe (0, -0.11, 0.48) und dreht sie.
+    tower, out = out, []
+    hub = (0, 0, 0)
     out.append(fg.ball(0.03, hub, WOOD_DARK, subdiv=1))
     for k in range(4):
         a = rad(20 + 90 * k)
-        tip = (math.cos(a) * 0.38, -0.12, 0.48 + math.sin(a) * 0.38)
+        tip = (math.cos(a) * 0.38, -0.01, math.sin(a) * 0.38)
         out.append(fg.tube("sail_arm", [hub, tip], [0.012, 0.008], WOOD))
         # Segel als Gitter-Flaeche neben dem Arm.
         nx, nz = -math.sin(a) * 0.07, math.cos(a) * 0.07
-        vs = [(hub[0] + math.cos(a) * 0.08, -0.125, hub[2] + math.sin(a) * 0.08),
-              (tip[0], -0.125, tip[2]),
-              (tip[0] + nx, -0.125, tip[2] + nz),
-              (hub[0] + math.cos(a) * 0.08 + nx, -0.125, hub[2] + math.sin(a) * 0.08 + nz)]
+        vs = [(math.cos(a) * 0.08, -0.015, math.sin(a) * 0.08),
+              (tip[0], -0.015, tip[2]),
+              (tip[0] + nx, -0.015, tip[2] + nz),
+              (math.cos(a) * 0.08 + nx, -0.015, math.sin(a) * 0.08 + nz)]
         out.append(fg.sheet("sail", vs, [(0, 1, 2, 3)], "#e6dcc4", 0.006))
-    return obj("obj_windmill", out)
+    obj("spin_windmill", out)
+    return obj("obj_windmill", tower)
 
 
 # --- Zweite Welle (It. 78) ------------------------------------------------
@@ -277,7 +281,9 @@ def watermill():
                          along="x", over=0.04, rows=2)
     out += ck.window(0.14, 0.0, 0.12, 0.05, 0.06, WOOD_DARK, GLOW)
     # Rad zur Kamera (Achse entlang y), damit man es als Rad erkennt.
-    cx, cy, cz = -0.10, -0.06, 0.16
+    # Eigenes Modell wie die Windmuehlenfluegel, Nabe (-0.10, -0.06, 0.16).
+    house, out = out, []
+    cx, cy, cz = 0.0, 0.0, 0.0
     bpy.ops.mesh.primitive_torus_add(major_radius=0.15, minor_radius=0.014,
                                      location=(cx, cy, cz), rotation=(rad(90), 0, 0))
     ring = bpy.context.active_object
@@ -291,8 +297,9 @@ def watermill():
         out.append(bk.box((0.012, 0.06, 0.05), (cx + math.cos(a) * 0.16, cy, cz + math.sin(a) * 0.16),
                           WOOD_DARK, 0.0, rot=(0, -a, 0)))
     out.append(fg.ball(0.025, (cx, cy - 0.01, cz), WOOD_DARK, subdiv=1))
-    out.append(bk.box((0.40, 0.07, 0.005), (0.0, -0.10, 0.004), "#3e6e94", 0.0))
-    return obj("obj_watermill", out)
+    house.append(bk.box((0.40, 0.07, 0.005), (0.0, -0.10, 0.004), "#3e6e94", 0.0))
+    obj("spin_watermill", out)
+    return obj("obj_watermill", house)
 
 def stables():
     """Stallungen: langes Holzhaus, Boxen, Koppelzaun, Heuballen."""

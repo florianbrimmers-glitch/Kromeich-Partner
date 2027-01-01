@@ -98,7 +98,19 @@ const CITY_FRONT := 0.62
 const CITY_SIZE := 1.15          # Breite der Stadt in Kacheln
 const HERO_MODEL := "men_cavalier"
 const FIGURE_SIZE := 0.80        # Raumdiagonale von Held und Monster
+# Helden ueberragen ihr Feld (It. 109): sie sind das, was man sucht. Ein
+# Kavalier als MONSTER bleibt so gross wie die anderen.
+const HERO_GROW := 1.35
 const OBJECT_SIZE := 0.75
+# Ab und zu regt sich ein Monster: Abstand in Sekunden.
+const FIDGET := Vector2(9.0, 26.0)
+const FALL_SEC := 1.5
+# Was sich dreht: Modell -> [Teil, Nabe, Umdrehungen je Sekunde]. Die Teile
+# sind in gen_mapobj3d.py um ihren Nullpunkt gebaut.
+const SPIN := {
+	"obj_windmill": ["spin_windmill", Vector3(0.0, 0.48, 0.11), 0.10],
+	"obj_watermill": ["spin_watermill", Vector3(-0.10, 0.16, 0.06), -0.14],
+}
 
 # Fuer Werkzeuge und Tests: welche Modelle die Ansicht anfordert.
 # Drehung stehender Figuren: leicht aus der Kameraachse.
@@ -112,11 +124,19 @@ var _water: MeshInstance3D = null
 # Nebel rund um das Gelaendenetz, damit das Bild auch weit herausgezoomt
 # nicht im Schwarzen endet.
 var _frame: MeshInstance3D = null
-# Der Held, der gerade laeuft (It. 87): eigene Knoten, damit ein Schritt
-# nicht die ganze Karte neu aufstellt.
-var _walker: Node3D = null
-var _walker_fig: MultiMeshInstance3D = null
+# Der Ring unter dem Helden, der gerade laeuft (It. 87): eigener Knoten, damit
+# ein Schritt nicht die ganze Karte neu aufstellt.
 var _walker_ring: MultiMeshInstance3D = null
+var _walker_key: String = ""
+
+# Bewegte Figuren (It. 109): "h<kennung>" Held, "m<x>,<y>" Monster. Derselbe
+# Held behaelt seine Figur, ob er steht oder laeuft.
+var _actors: Dictionary = {}
+var _placed: Dictionary = {}
+# Besiegte, die gerade umfallen: [{actor, left}]
+var _falling: Array = []
+var _clock: float = 0.0
+var _view_rect := Rect2(-1000, -1000, 2000, 2000)
 var _land_key: String = ""
 var _w: int = 0
 var _h: int = 0
@@ -416,9 +436,10 @@ func _build_scatter() -> void:
 #   cities      Array[{pos, faction, color}]
 #   faction_dirs Array[String]    Fraktions-Index -> Verzeichnisname
 #   monsters    Array[{pos, unit, color}]
+#   walker      Kennung des Helden, der gerade laeuft (steht NICHT in heroes)
 #   objects     Array[{pos, kind}]
-#   heroes      Array[{pos, color}]
-#   enemies     Array[{pos, color}]
+#   heroes      Array[{id, pos, color, cloth, rot, front}]
+#   enemies     Array[{id, pos, color, cloth, rot, front}]
 #   object_model Dictionary       kind -> Modellname
 #   reach       Array[Vector2i]   Felder in Zugreichweite; LEER heisst
 #                                 "keine Angabe" und dunkelt nichts ab
@@ -438,6 +459,10 @@ func refresh(ctx: Dictionary) -> void:
 		_tiles = tiles.duplicate()
 		_build_land()
 		_land_key = key
+		# Neue Karte: niemand faellt um, alle sind einfach weg.
+		for k in _actors.keys():
+			(_actors[k]["node"] as Node3D).queue_free()
+		_actors.clear()
 
 	var reach: Dictionary = {}
 	for r in (ctx.get("reach", []) as Array):
@@ -471,10 +496,21 @@ func refresh(ctx: Dictionary) -> void:
 					"scale": d["scale"], "color": col})
 	_fog_tex.update(_fog_img)
 
+	_placed.clear()
+	# Wer angekommen ist, steht ab jetzt wieder fest - sonst galoppierte er auf
+	# der Stelle weiter.
+	var walker: int = int(ctx.get("walker", 0))
+	_walker_key = "h%d" % walker if walker != 0 else ""
 	_place_things(ctx, fog, w, per_model)
+	_drop_actors(fog, w, walker)
 	for name in per_model.keys():
 		_fill(String(name), per_model[name])
 	_clear_except(per_model, [])
+	_spinning.clear()
+	for m in SPIN.keys():
+		if per_model.has(SPIN[m][0]):
+			_spinning[SPIN[m][0]] = per_model[SPIN[m][0]]
+	_spin()
 	_built = true
 
 
@@ -484,7 +520,7 @@ func refresh(ctx: Dictionary) -> void:
 func _place_things(ctx: Dictionary, fog: Array, w: int, per_model: Dictionary) -> void:
 	var add := func(model: String, cell: Vector2i, size: float, mark: String,
 			mark_col: Color, mark_scale: float = 1.0, rot: float = REST_ROT,
-			front: bool = false) -> void:
+			front: bool = false, key: String = "", cloth: Variant = null) -> void:
 		var i: int = cell.y * w + cell.x
 		if i < 0 or i >= _tiles.size() or not _meshes.has(model):
 			return
@@ -497,11 +533,22 @@ func _place_things(ctx: Dictionary, fog: Array, w: int, per_model: Dictionary) -
 		if front:
 			pos.z += CITY_FRONT
 		var dim: Color = Color.WHITE if f == 2 else FOG_DIM
-		var sc: float = model_scale(model, size)
-		if not per_model.has(model):
-			per_model[model] = []
-		(per_model[model] as Array).append({"pos": pos, "color": dim,
-			"scale": Vector3(sc, sc, sc), "rot": rot})
+		var sc: float = model_scale(model, size) * (HERO_GROW if key.begins_with("h") else 1.0)
+		if key != "" and f == 2 and has_actor(model):
+			# Im Blickfeld bewegt es sich; im erkundeten Nebel steht das
+			# starre Modell - dort sieht man eine Erinnerung.
+			_stand(key, model, pos, rot, sc, cloth)
+		else:
+			if not per_model.has(model):
+				per_model[model] = []
+			(per_model[model] as Array).append({"pos": pos, "color": dim,
+				"scale": Vector3(sc, sc, sc), "rot": rot})
+		if SPIN.has(model) and _meshes.has(SPIN[model][0]):
+			var part: String = SPIN[model][0]
+			if not per_model.has(part):
+				per_model[part] = []
+			(per_model[part] as Array).append({"pos": pos + Basis(Vector3.UP, rot) * (SPIN[model][1] as Vector3),
+				"rot": rot, "color": dim, "turns": float(SPIN[model][2])})
 		if mark == "" or not _meshes.has(mark):
 			return
 		if not per_model.has(mark):
@@ -536,17 +583,20 @@ func _place_things(ctx: Dictionary, fog: Array, w: int, per_model: Dictionary) -
 		var unit: String = String(md.get("unit", ""))
 		var model: String = unit if _meshes.has(unit) else "monster"
 		add.call(model, Vector2i(md["pos"]), FIGURE_SIZE if model == unit else 0.0,
-			DISC_MODEL, md.get("color", Color(0.9, 0.35, 0.3)) as Color)
+			DISC_MODEL, md.get("color", Color(0.9, 0.35, 0.3)) as Color, 1.0, REST_ROT, false,
+			"m%d,%d" % [(md["pos"] as Vector2i).x, (md["pos"] as Vector2i).y] if model == unit else "")
 	for e in (ctx.get("enemies", []) as Array):
 		add.call(HERO_MODEL, Vector2i((e as Dictionary)["pos"]), FIGURE_SIZE,
 			RING_MODEL, (e as Dictionary).get("color", Color(0.9, 0.3, 0.3)) as Color, 1.0,
 			float((e as Dictionary).get("rot", REST_ROT)),
-			bool((e as Dictionary).get("front", false)))
+			bool((e as Dictionary).get("front", false)),
+			"h%d" % int((e as Dictionary).get("id", 0)), (e as Dictionary).get("cloth"))
 	for hh in (ctx.get("heroes", []) as Array):
 		add.call(HERO_MODEL, Vector2i((hh as Dictionary)["pos"]), FIGURE_SIZE,
 			RING_MODEL, (hh as Dictionary).get("color", Color.WHITE) as Color, 1.0,
 			float((hh as Dictionary).get("rot", REST_ROT)),
-			bool((hh as Dictionary).get("front", false)))
+			bool((hh as Dictionary).get("front", false)),
+			"h%d" % int((hh as Dictionary).get("id", 0)), (hh as Dictionary).get("cloth"))
 
 
 # Massstab eines Dings auf der Karte.
@@ -577,6 +627,9 @@ func look_at_map(center: Vector2, tiles_across: float) -> void:
 		var half_rows: float = 0.5 * tiles_across * vs.y / maxf(1.0, vs.x) \
 			/ vertical_scale()
 		cam_up = maxf(11.0, half_rows * 0.5 + 3.0)
+		# Mit Rand: Figuren ragen ueber ihr Feld hinaus.
+		var half := Vector2(tiles_across * 0.5 + 1.0, half_rows + 2.0)
+		_view_rect = Rect2(center - half, half * 2.0)
 	look_at_cells(center, tiles_across)
 
 
@@ -588,43 +641,156 @@ func vertical_scale() -> float:
 
 
 # Den laufenden Helden zeigen. `at` in Kacheln (Bruchteile erlaubt),
-# `hop` hebt nur die Figur, nicht ihren Ring.
-func set_walker(at: Vector2, rot: float, color: Color, hop: float) -> void:
-	if not _meshes.has(HERO_MODEL):
+# `step_sec` = Sekunden je Feld, 0 = er steht (vor dem Gegner).
+func set_walker(id: int, at: Vector2, rot: float, color: Color, cloth: Color, step_sec: float) -> void:
+	if not has_actor(HERO_MODEL):
 		return
-	if _walker == null:
-		_walker = Node3D.new()
-		_walker.name = "Laeufer"
-		add_child(_walker)
-		_walker_fig = _single(HERO_MODEL)
-		if _meshes.has(RING_MODEL):
-			_walker_ring = _single(RING_MODEL)
-	_walker.visible = true
-	_walker.position = Vector3(at.x, ground_height(at.x, at.y), at.y)
-	var sc: float = model_scale(HERO_MODEL, FIGURE_SIZE)
-	_walker_fig.transform = Transform3D(
-		Basis(Vector3.UP, rot).scaled(Vector3(sc, sc, sc)), Vector3(0, hop, 0))
+	_walker_key = "h%d" % id
+	var pos := Vector3(at.x, ground_height(at.x, at.y), at.y)
+	_stand(_walker_key, HERO_MODEL, pos, rot,
+		model_scale(HERO_MODEL, FIGURE_SIZE) * HERO_GROW, cloth)
+	var a: Dictionary = _actors[_walker_key]
+	# Beim Laufen dreht der Schirm selbst weich (_face); hier sofort.
+	(a["node"] as Node3D).rotation.y = rot
+	if step_sec > 0.0:
+		_act(a, "walk", clampf((a["player"] as AnimationPlayer).get_animation("walk").length
+			/ (step_sec * CELLS_PER_STRIDE), 1.0, 3.2))
+	else:
+		_act(a, "idle")
+	if _walker_ring == null and _meshes.has(RING_MODEL):
+		_walker_ring = MultiMeshInstance3D.new()
+		_walker_ring.name = "LaeuferRing"
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = _meshes[RING_MODEL]
+		mm.instance_count = 1
+		mm.set_instance_transform(0, Transform3D.IDENTITY)
+		_walker_ring.multimesh = mm
+		add_child(_walker_ring)
 	if _walker_ring != null:
-		_walker_ring.position = Vector3(0, 0.01, 0)
+		_walker_ring.visible = true
+		_walker_ring.position = pos + Vector3(0, 0.01, 0)
 		_walker_ring.multimesh.set_instance_color(0, color)
 
 
 func hide_walker() -> void:
-	if _walker != null:
-		_walker.visible = false
+	if _walker_ring != null:
+		_walker_ring.visible = false
+	# Steht er inzwischen wieder fest auf der Karte, bleibt die Figur.
+	if _walker_key != "" and not _placed.has(_walker_key) and _actors.has(_walker_key):
+		_actors[_walker_key]["hidden"] = true
+	_walker_key = ""
 
 
-func _single(model: String) -> MultiMeshInstance3D:
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = MultiMesh.new()
-	mmi.multimesh.transform_format = MultiMesh.TRANSFORM_3D
-	mmi.multimesh.use_colors = true
-	mmi.multimesh.mesh = _meshes[model]
-	mmi.multimesh.instance_count = 1
-	mmi.multimesh.set_instance_transform(0, Transform3D.IDENTITY)
-	mmi.multimesh.set_instance_color(0, Color.WHITE)
-	_walker.add_child(mmi)
-	return mmi
+# --- Bewegte Figuren (It. 109) ---------------------------------------------
+
+# Ein Galoppsprung traegt ueber so viele Felder.
+const CELLS_PER_STRIDE := 1.25
+var _spinning: Dictionary = {}
+
+
+func _stand(key: String, uid: String, pos: Vector3, rot: float, size: float, cloth: Variant) -> void:
+	_placed[key] = true
+	if _actors.has(key) and String(_actors[key]["type"]) != uid:
+		(_actors[key]["node"] as Node3D).queue_free()
+		_actors.erase(key)
+	var fresh: bool = not _actors.has(key)
+	if fresh:
+		_actors[key] = make_actor(uid, size)
+	var a: Dictionary = _actors[key]
+	a["hidden"] = false
+	a["face"] = rot
+	(a["node"] as Node3D).position = pos
+	if cloth is Color:
+		dye(a, cloth)
+	if fresh:
+		(a["node"] as Node3D).rotation.y = rot
+		_act(a, "idle")
+		# Nicht im Gleichtakt atmen, nicht alle zugleich zucken.
+		var h: float = float(absi(hash(key)) % 1000) * 0.001
+		var p: AnimationPlayer = a["player"]
+		p.seek(h * p.get_animation("idle").length, true)
+		a["fidget"] = _clock + lerpf(2.0, FIDGET.y, h)
+	elif key != _walker_key:
+		_act(a, "idle")
+
+
+# Nur beim Wechsel starten - refresh kommt beim Laufen bei jedem Feld.
+func _act(a: Dictionary, clip: String, speed: float = 1.0) -> void:
+	if String(a["act"]) == clip:
+		return
+	a["act"] = clip
+	var p: AnimationPlayer = a["player"]
+	p.clear_queue()
+	p.play(clip, 0.12, speed)
+
+
+# Wer nicht mehr aufgestellt wurde: ein besiegtes Monster faellt sichtbar um,
+# alles andere (in den Nebel geraten, Held weg) verschwindet.
+func _drop_actors(fog: Array, w: int, walker: int) -> void:
+	for key in _actors.keys():
+		if _placed.has(key) or key == "h%d" % walker:
+			continue
+		var a: Dictionary = _actors[key]
+		_actors.erase(key)
+		var c: Vector3 = (a["node"] as Node3D).position
+		var i: int = roundi(c.z) * w + roundi(c.x)
+		if String(key).begins_with("m") and i >= 0 and i < fog.size() and int(fog[i]) == 2:
+			_act(a, "die")
+			_falling.append({"actor": a, "left": FALL_SEC})
+		else:
+			(a["node"] as Node3D).queue_free()
+
+
+func _process(delta: float) -> void:
+	_clock += delta
+	for key in _actors.keys():
+		var a: Dictionary = _actors[key]
+		var node: Node3D = a["node"]
+		# Ausserhalb des Bildes weder zeichnen noch rechnen.
+		var on: bool = not bool(a["hidden"]) \
+			and _view_rect.has_point(Vector2(node.position.x, node.position.z))
+		if on != node.visible:
+			node.visible = on
+			(a["player"] as AnimationPlayer).active = on
+		if not on:
+			continue
+		var walking: bool = String(a["act"]) == "walk"
+		if key != _walker_key:
+			node.rotation.y = lerp_angle(node.rotation.y, float(a["face"]), minf(1.0, delta * 10.0))
+		a["turn"] = move_toward(float(a["turn"]), 0.0 if walking else float(a["yaw"]), delta * 4.0)
+		(a["rig"] as Node3D).rotation.y = float(a["turn"])
+		if String(key).begins_with("m") and _clock >= float(a["fidget"]):
+			a["fidget"] = _clock + randf_range(FIDGET.x, FIDGET.y)
+			var p: AnimationPlayer = a["player"]
+			p.play("attack", 0.2, 0.75)
+			p.queue("idle")
+	for f in _falling.duplicate():
+		f["left"] = float(f["left"]) - delta
+		var n: Node3D = f["actor"]["node"]
+		if float(f["left"]) < 0.3:
+			n.position.y -= delta * 1.2
+		if float(f["left"]) <= 0.0:
+			n.queue_free()
+			_falling.erase(f)
+	_spin()
+
+
+func _spin() -> void:
+	for part in _spinning.keys():
+		var mmi: MultiMeshInstance3D = _multi.get(part)
+		if mmi == null:
+			continue
+		var items: Array = _spinning[part]
+		for i in range(mini(items.size(), mmi.multimesh.instance_count)):
+			mmi.multimesh.set_instance_transform(i, _spin_pose(items[i]))
+
+
+func _spin_pose(it: Dictionary) -> Transform3D:
+	# Jede Muehle mit eigenem Anfangswinkel.
+	var ang: float = TAU * (_clock * float(it["turns"]) + (it["pos"] as Vector3).x * 0.37)
+	return Transform3D(Basis(Vector3.UP, float(it["rot"])) * Basis(Vector3.BACK, ang), it["pos"] as Vector3)
 
 
 func tile_at(screen_pos: Vector2, _viewport_size: Vector2) -> Vector2i:

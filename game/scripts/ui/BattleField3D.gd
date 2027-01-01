@@ -97,14 +97,6 @@ const PICKED_RING := Color(0.55, 0.85, 1.0, 0.95)
 const OBSTACLE_MODEL := {0: "ob_stone", 1: "ob_log", 2: "ob_bush",
 	3: "ob_swamp", 4: "ob_wall"}
 
-# Animierte Kreaturen (It. 107, tools/gen_anim.py): eigene Figur je Stapel
-# mit Skelett statt MultiMesh. Wer hier keine Datei hat, steht wie bisher als
-# starres Modell da - so laesst sich der Satz nach und nach umstellen.
-const ACTOR_PATH := "res://assets/models/anim/%s.glb"
-# Das Rauschen aus Scene3D wandert bei bewegten Teilen sichtbar ueber die
-# Haut. Statt seiner nur die mittlere Abdunklung, damit beide Saetze gleich
-# hell sind.
-const ACTOR_SHADE := 0.78
 # So weit geht die Figur beim Schlag auf den Gegner zu (starre: 0.34).
 const ACTOR_LUNGE := 0.55
 const FLY_LIFT := 0.45
@@ -148,7 +140,6 @@ var _figures: Dictionary = {}
 var _clock: float = 0.0
 # Stapel-Kennung -> {node, rig, player, type, clip, act, yaw, turn, face}
 var _actors: Dictionary = {}
-static var _actor_scenes: Dictionary = {}
 static var _noise_cache: Texture2D = null
 
 var _built: bool = false
@@ -515,31 +506,8 @@ func _process(delta: float) -> void:
 		(a["rig"] as Node3D).rotation.y = float(a["turn"])
 
 
-static func has_actor(uid: String) -> bool:
-	if not _actor_scenes.has(uid):
-		var path: String = ACTOR_PATH % uid
-		_actor_scenes[uid] = load(path) if ResourceLoader.exists(path) else null
-	return _actor_scenes[uid] != null
-
-
 func _make_actor(uid: String) -> Dictionary:
-	var node: Node3D = (_actor_scenes[uid] as PackedScene).instantiate()
-	add_child(node)
-	node.scale = Vector3.ONE * figure_scale(uid)
-	var player: AnimationPlayer = node.find_children("*", "AnimationPlayer", true, false)[0]
-	for loop in ["idle", "walk"]:
-		player.get_animation(loop).loop_mode = Animation.LOOP_LINEAR
-	for mi in node.find_children("*", "MeshInstance3D", true, false):
-		var m: Mesh = (mi as MeshInstance3D).mesh
-		if not m.has_meta("shaded"):
-			m.set_meta("shaded", true)
-			for i in range(m.get_surface_count()):
-				var mat := m.surface_get_material(i) as StandardMaterial3D
-				if mat != null:
-					mat.albedo_color = Color(mat.albedo_color.srgb_to_linear() * ACTOR_SHADE, 1.0).linear_to_srgb()
-	var rig: Node3D = node.find_child("rig", true, false)
-	return {"node": node, "rig": rig, "player": player, "type": uid, "clip": "",
-		"act": "", "yaw": rig.rotation.y, "turn": rig.rotation.y, "face": 0.0}
+	return make_actor(uid, figure_scale(uid))
 
 
 func _show_actor(s: Dictionary, side: int) -> void:

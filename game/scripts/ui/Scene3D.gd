@@ -61,6 +61,74 @@ func load_models() -> void:
 		src.queue_free()
 
 
+# --- Animierte Kreaturen (It. 107, seit It. 109 fuer Kampf UND Karte) ------
+#
+# Eigene Figur mit Skelett statt MultiMesh (tools/gen_anim.py). Wer keine Datei
+# hat, steht als starres Modell da.
+const ACTOR_PATH := "res://assets/models/anim/%s.glb"
+# Das Rauschen unten wandert bei bewegten Teilen sichtbar ueber die Haut. Statt
+# seiner nur die mittlere Abdunklung, damit beide Saetze gleich hell sind.
+const ACTOR_SHADE := 0.78
+# Der Stoff der Menschen in figures.FACTION_CLOTH. Auf der Karte traegt ein
+# Held stattdessen die Farbe seines Besitzers.
+const CLOTH := Color("#5b3a8a")
+
+static var _actor_scenes: Dictionary = {}
+static var _cloth_mats: Dictionary = {}
+
+
+static func has_actor(uid: String) -> bool:
+	if not _actor_scenes.has(uid):
+		var path: String = ACTOR_PATH % uid
+		_actor_scenes[uid] = load(path) if ResourceLoader.exists(path) else null
+	return _actor_scenes[uid] != null
+
+
+# {node, rig, player, type, clip, act, yaw, turn, face}
+func make_actor(uid: String, size: float) -> Dictionary:
+	var node: Node3D = (_actor_scenes[uid] as PackedScene).instantiate()
+	add_child(node)
+	node.scale = Vector3.ONE * size
+	var player: AnimationPlayer = node.find_children("*", "AnimationPlayer", true, false)[0]
+	for loop in ["idle", "walk"]:
+		player.get_animation(loop).loop_mode = Animation.LOOP_LINEAR
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		var m: Mesh = (mi as MeshInstance3D).mesh
+		if m.has_meta("cloth"):
+			continue
+		var cloth: Array = []
+		for i in range(m.get_surface_count()):
+			var mat := m.surface_get_material(i) as StandardMaterial3D
+			if mat == null:
+				continue
+			var c: Color = mat.albedo_color
+			if absf(c.r - CLOTH.r) + absf(c.g - CLOTH.g) + absf(c.b - CLOTH.b) < 0.06:
+				cloth.append(i)
+			mat.albedo_color = _shaded(c)
+		m.set_meta("cloth", cloth)
+	var rig: Node3D = node.find_child("rig", true, false)
+	return {"node": node, "rig": rig, "player": player, "type": uid, "clip": "",
+		"act": "", "yaw": rig.rotation.y, "turn": rig.rotation.y, "face": 0.0}
+
+
+static func _shaded(c: Color) -> Color:
+	return Color(c.srgb_to_linear() * ACTOR_SHADE, 1.0).linear_to_srgb()
+
+
+# Satteldecke, Schild und Wimpel einfaerben - nur an dieser einen Figur.
+static func dye(actor: Dictionary, col: Color) -> void:
+	if actor.get("dye") == col:
+		return
+	actor["dye"] = col
+	for mi in (actor["node"] as Node3D).find_children("*", "MeshInstance3D", true, false):
+		for i in (mi as MeshInstance3D).mesh.get_meta("cloth", []):
+			if not _cloth_mats.has(col):
+				var mat: StandardMaterial3D = (mi as MeshInstance3D).mesh.surface_get_material(i).duplicate()
+				mat.albedo_color = _shaded(col)
+				_cloth_mats[col] = mat
+			(mi as MeshInstance3D).set_surface_override_material(i, _cloth_mats[col])
+
+
 # Die Farbe je Aufstellung wirkt NUR, wenn das Material sie auch benutzt.
 #
 # WIE DAS AUFFIEL (It. 53): auf dem ersten Bild schien der Nebel zu
