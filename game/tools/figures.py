@@ -261,9 +261,13 @@ def biped(name, P, mats, arms="ready", legs="stride"):
     # am ersten Satz bemaengelt hat.
     for a in (1, 5):
         hip, knee, ank = lv[a], lv[a + 1], lv[a + 2]
+        # Der letzte Punkt reicht IN den Fuss: die Glaettung zieht Enden ein,
+        # und in Bewegung klaffte dort eine Luecke (It. 108).
         pv = [(hip[0] * 0.3, hip[1], lv[0][2]), hip, lerp(hip, knee, 0.4), knee,
-              lerp(knee, ank, 0.3), lerp(knee, ank, 0.8), ank]
-        pr = [th * 0.95, th, th * 0.92, th * 0.56, th * 0.66, th * 0.42, th * 0.38]
+              lerp(knee, ank, 0.3), lerp(knee, ank, 0.8), ank,
+              lerp(knee, ank, 1.0 + 0.035 * H / max(0.01, knee[2] - ank[2]))]
+        pr = [th * 0.95, th, th * 0.92, th * 0.56, th * 0.66, th * 0.42, th * 0.38,
+              th * 0.34]
         parts.append(skin(name + "_leg", pv, chain(len(pv)), pr, mats["legs"]))
     if legs != "sit":
         for a, t in ((3, 4), (7, 8)):
@@ -336,10 +340,10 @@ def biped(name, P, mats, arms="ready", legs="stride"):
         inner = (sh[0] * 0.55 + tv[2][0] * 0.45, sh[1] * 0.55 + tv[2][1] * 0.45,
                  sh[2] - 0.01 * H)
         pv = [inner, sh, lerp(sh, el, 0.45), el, lerp(el, ha, 0.3),
-              lerp(el, ha, 0.85)]
-        parts.append(skin(name + "_arm", pv, chain(6),
+              lerp(el, ha, 0.85), lerp(el, ha, 1.03)]
+        parts.append(skin(name + "_arm", pv, chain(7),
                           [ar * 1.1, ar * 1.15, ar * 0.92, ar * 0.62, ar * 0.74,
-                           ar * 0.46], mats["arms"]))
+                           ar * 0.46, ar * 0.42], mats["arms"]))
     # Haende: abgeflachte Kugel, nicht rund.
     for h in (haL, haR):
         parts.append(ball(ar * 0.8, h, mats.get("hands", mats["skin"]),
@@ -998,6 +1002,7 @@ def tree_body(name, H, bark, big=False):
         v += [(sx * trunk * 1.6, -0.06 * H * sx - 0.12 * H, 0.015 * H)]
         r += [trunk * 0.18]
         e += [(i + 1, j)]
+    limbs = [[v[4], v[5]], [v[7], v[8]]]
     hands = []
     for sx in (-1, 1):
         i = len(v)
@@ -1009,6 +1014,7 @@ def tree_body(name, H, bark, big=False):
         r += [trunk * 0.42, trunk * 0.3]
         e += [(2, i), (i, i + 1)]
         hands.append(ha)
+        limbs[0 if sx < 0 else 1] += [el, ha]
         # Zweigfinger.
         for k in (-1, 0, 1):
             j = len(v)
@@ -1018,7 +1024,10 @@ def tree_body(name, H, bark, big=False):
             e += [(i + 1, j)]
     parts = [skin(name + "_bark", v, e, r, bark, root=0)]
     return parts, dict(top=top, handL=hands[1], handR=hands[0], trunk=trunk,
-                       face=(0, -trunk * 0.95, 0.60 * H))
+                       face=(0, -trunk * 0.95, 0.60 * H),
+                       # Gelenke fuer gen_anim.py: Stamm, dann je Seite
+                       # (rechts zuerst) Knie, Fuss, Ellbogen, Hand.
+                       stem=v[:4], limbs=limbs)
 
 
 def _darker(hexstr, k):

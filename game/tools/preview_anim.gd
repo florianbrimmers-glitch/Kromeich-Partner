@@ -7,19 +7,25 @@ extends SceneTree
 #       --rendering-method gl_compatibility --resolution 1600x1400 \
 #       --script tools/preview_anim.gd
 #
+# GLB darf mehrere Dateien nennen (mit Komma): dann eine Zeile je Kreatur mit
+# ausgewaehlten Augenblicken (MOMENTS) - der Kontaktbogen fuer den ganzen Satz.
 # CLIPS=walk,attack waehlt Bewegungen aus, dann wird alles groesser.
 # Eine Zeile je Bewegung, von links nach rechts die Zeit. YAW dreht die Figur
 # (90 = wie der Spieler im Kampf). BRAUCHT EINEN GRAFIKKONTEXT.
 
 const COLS := 8
+# [Bewegung, Zeitpunkt 0..1]; wer nicht schiesst, zeigt dort den Treffer.
+const MOMENTS := [["idle", 0.0], ["walk", 0.0], ["walk", 0.3], ["walk", 0.65],
+	["attack", 0.3], ["attack", 0.5], ["shoot", 0.45], ["die", 1.0]]
 
 
 func _init() -> void:
 	await process_frame
 	var yaw: float = float(OS.get_environment("YAW")) if OS.has_environment("YAW") else 90.0
+	var files: PackedStringArray = OS.get_environment("GLB").split(",", false)
 	var doc := GLTFDocument.new()
 	var st := GLTFState.new()
-	if doc.append_from_file(OS.get_environment("GLB"), st) != OK:
+	if doc.append_from_file(files[0], st) != OK:
 		push_error("glb nicht lesbar")
 		quit(1)
 		return
@@ -54,13 +60,25 @@ func _init() -> void:
 			names.append(n)
 	print("Bewegungen: ", ap0.get_animation_list())
 	probe.free()
+	if files.size() > 1:
+		names = Array(files)
 	for r in names.size():
 		for c in COLS:
+			if files.size() > 1 and c == 0:
+				st = GLTFState.new()
+				doc.append_from_file(files[r], st)
 			var fig: Node3D = doc.generate_scene(st)
 			root.add_child(fig)
 			fig.position = Vector3((c - (COLS - 1) * 0.5) * step.x, 0, (r - (names.size() - 1) * 0.5) * step.y)
 			fig.rotation_degrees.y = yaw
 			var ap: AnimationPlayer = fig.find_children("*", "AnimationPlayer", true, false)[0]
+			if files.size() > 1:
+				var m: Array = MOMENTS[c]
+				var clip: String = m[0] if ap.has_animation(m[0]) else "hit"
+				ap.play(clip)
+				ap.seek(ap.get_animation(clip).length * float(m[1]), true)
+				ap.pause()
+				continue
 			var a: Animation = ap.get_animation(names[r])
 			ap.play(names[r])
 			ap.seek(a.length * c / float(COLS - (1 if names[r] in ["attack", "hit", "die"] else 0)), true)

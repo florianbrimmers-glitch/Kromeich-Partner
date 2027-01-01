@@ -406,8 +406,8 @@ func _melee_exchange(attacker: Dictionary, target: Dictionary) -> String:
 	var t_anim: bool = _animated(t_uid)
 	Vfx.spawn(_fx, Vfx.LUNGE, {"from": a_pos, "to": t_pos, "delay": march,
 		"dur": Vfx.lunge_sec(a_anim)})
-	Sound.play("melee_hit")
 	_fx_delay = march + Vfx.lunge_delay(a_anim)
+	_sound_in("melee_hit", _fx_delay)
 	# Leergeschossene Fernkaempfer schlagen mit Malus zu (M4 Teil 3).
 	var a_ranged: bool = UnitType.is_ranged(a_uid)
 	var hits: int = Abil.attacks_per_turn(a_uid, false)
@@ -906,6 +906,7 @@ var _pending_fn: Callable = Callable()
 
 func _process(delta: float) -> void:
 	_tick_end(delta)
+	_tick_sounds(delta)
 	if not _fx.is_empty():
 		if Vfx.advance(_fx, delta, fx_speed) and _grid_area != null:
 			_grid_area.queue_redraw()
@@ -1845,6 +1846,45 @@ func _animated(uid: String) -> bool:
 	return _field3d_on and _field3d != null and _field3d.has_actor(uid)
 
 
+# Ein Schuss nach `delay` Sekunden. Rueckgabe: wann er einschlaegt.
+func _loose(uid: String, from: Vector2i, to: Vector2i, delay: float) -> float:
+	if _animated(uid):
+		delay = Vfx.aim(_fx, from, to, delay)
+	_sound_in("arrow_shot", delay)
+	var lands: float = Vfx.shot(_fx, from, to, false, delay)
+	if SHOT_LOOK.has(uid):
+		_fx[_fx.size() - 1]["look"] = SHOT_LOOK[uid]
+	return lands
+
+
+# Wer keinen Pfeil verschiesst: [Farbe, Radius in Zellen, leuchtet].
+const SHOT_LOOK := {
+	"ork_cyclops": [Color(0.52, 0.50, 0.46), 0.15, false],
+	"men_monk": [Color(1.0, 0.92, 0.60), 0.085, true],
+	"nec_lich": [Color(0.50, 1.0, 0.70), 0.085, true],
+}
+
+
+# Geraeusche zum Bild (It. 108): seit Ausholen sichtbar Zeit braucht, kaeme
+# der Schlag sonst eine halbe Sekunde zu frueh. Ohne Effekte sofort.
+var _late_sounds: Array = []
+
+
+func _sound_in(name: String, delay: float) -> void:
+	if fx_speed <= 0.0 or delay <= 0.02:
+		Sound.play(name)
+	else:
+		_late_sounds.append([name, delay])
+
+
+func _tick_sounds(delta: float) -> void:
+	for s in _late_sounds.duplicate():
+		s[1] = float(s[1]) - delta * fx_speed
+		if float(s[1]) <= 0.0 or fx_speed <= 0.0:
+			Sound.play(String(s[0]))
+			_late_sounds.erase(s)
+
+
 # Was die Figur auf diesem Feld gerade tut: {clip, sec, dir} oder {} = stehen.
 func _stack_act(sp: Vector2i) -> Dictionary:
 	var hurt: Dictionary = {}
@@ -1855,6 +1895,10 @@ func _stack_act(sp: Vector2i) -> Dictionary:
 			Vfx.LUNGE:
 				if Vector2i(e["from"]) == sp:
 					return {"clip": "attack", "sec": float(e["dur"]),
+						"dir": Vector2i(e["to"]) - sp}
+			Vfx.AIM:
+				if Vector2i(e["from"]) == sp:
+					return {"clip": "shoot", "sec": float(e["dur"]),
 						"dir": Vector2i(e["to"]) - sp}
 			Vfx.MOVE:
 				if Vector2i(e["to"]) == sp:
@@ -1901,7 +1945,26 @@ func _draw_effects(o: Vector2, c: float) -> void:
 				var pa: Vector2 = _cell_center(Vector2i(e["from"]), o, c)
 				var pb: Vector2 = _cell_center(Vector2i(e["to"]), o, c)
 				var lift: float = float(e.get("lift", 0.45)) * c
+				if _field3d_on and _field3d != null:
+					# Auf Handhoehe, nicht an den Fuessen.
+					pa.y -= c * 0.45
+					pb.y -= c * 0.40
 				var p: Vector2 = Vfx.arc_point(pa, pb, t, lift)
+				if e.has("look"):
+					var look: Array = e["look"]
+					var rr: float = c * float(look[1])
+					var lc: Color = look[0]
+					if bool(look[2]):
+						for g in 3:
+							var back: Vector2 = Vfx.arc_point(pa, pb, maxf(0.0, t - 0.06 * (g + 1)), lift)
+							_grid_area.draw_circle(back, rr * (0.9 - 0.2 * g), Color(lc, 0.30 - 0.08 * g))
+						_grid_area.draw_circle(p, rr * 1.9, Color(lc, 0.22))
+						_grid_area.draw_circle(p, rr, lc.lightened(0.45))
+					else:
+						_grid_area.draw_circle(p + Vector2(rr * 0.15, rr * 0.2), rr, lc.darkened(0.45))
+						_grid_area.draw_circle(p, rr * 0.92, lc)
+						_grid_area.draw_circle(p - Vector2(rr * 0.25, rr * 0.3), rr * 0.45, lc.lightened(0.22))
+					continue
 				# Schweif: drei kleiner werdende Punkte hinter dem Geschoss.
 				for k in range(3):
 					var tt: float = max(0.0, t - 0.07 * float(k + 1))
@@ -2412,8 +2475,7 @@ func _try_attack_enemy(e_idx: int) -> void:
 			_set_action("Held %s: keine Schusslinie (Stein im Weg)." % atk_s)
 			return
 		var adjacent: bool = _adj(apos, epos)
-		_fx_delay = Vfx.shot(_fx, apos, epos)
-		Sound.play("arrow_shot")
+		_fx_delay = _loose(uid, apos, epos, 0.0)
 		# Doppelschuss (Erz-Elfen) feuert zweimal - kostet 2 Munition.
 		var volleys: int = Abil.attacks_per_turn(uid, true)
 		var dmg: int = 0
@@ -2593,8 +2655,7 @@ func _ai_shoot(estack: Dictionary, target: Dictionary) -> void:
 	var tpos: Vector2i = Vector2i(target["pos"])
 	var mod: Dictionary = _line_of_fire(epos, tpos)
 	var adjacent: bool = _adj(epos, tpos)
-	_fx_delay = Vfx.time_left_of(_fx, Vfx.MOVE) + Vfx.shot(_fx, epos, tpos)
-	Sound.play("arrow_shot")
+	_fx_delay = _loose(uid, epos, tpos, Vfx.time_left_of(_fx, Vfx.MOVE))
 	var dmg: int = 0
 	var killed: int = 0
 	var fired: int = 0
@@ -2876,7 +2937,7 @@ func _apply_dmg(stack: Dictionary, dmg: int) -> int:
 	if before > 0 and int(stack["count"]) <= 0:
 		Vfx.died(_fx, at, String(stack["type"]), side, _fx_delay,
 			_animated(String(stack["type"])))
-		Sound.play("death")
+		_sound_in("death", _fx_delay)
 	return killed
 
 

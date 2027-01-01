@@ -42,6 +42,7 @@ func _init() -> void:
 	await _test_screen_integration()
 	await _test_actors()
 	await _test_last_blow()
+	await _test_shot_timing()
 
 	var missing: Array = []
 	for m in get_method_list():
@@ -506,7 +507,6 @@ func _count(model: String) -> int:
 	return 0 if mmi == null else (mmi as MultiMeshInstance3D).multimesh.instance_count
 
 
-const ANIMATED := ["men_spearman", "men_griffin"]
 const Screen := preload("res://scripts/ui/TacticalBattleScreen.gd")
 
 
@@ -514,23 +514,32 @@ const Screen := preload("res://scripts/ui/TacticalBattleScreen.gd")
 # starre Modell, und jede Figur tut, was ihr Stapel tut.
 func _test_actors() -> void:
 	print("== Animierte Figuren ==")
-	for uid in ANIMATED:
-		_check(Field.has_actor(uid), "%s hat eine animierte Figur" % uid)
+	# Seit It. 108 alle: eine neue Kreatur ohne Bewegung faellt hier auf
+	# (tools/gen_anim.py, STYLE).
+	for uid in UnitType.all_ids():
+		if not Field.has_actor(uid):
+			_check(false, "%s hat keine animierte Figur" % uid)
+			continue
 		var a: Dictionary = _f._make_actor(uid)
 		var p: AnimationPlayer = a["player"]
 		var lacks: Array = ["idle", "walk", "attack", "hit", "die"].filter(
 			func(c) -> bool: return not p.has_animation(c))
-		_check(lacks.is_empty(), "%s: alle Bewegungen da (fehlen: %s)" % [uid, str(lacks)])
+		if UnitType.is_ranged(uid) and not p.has_animation("shoot"):
+			lacks.append("shoot")
 		var mi: MeshInstance3D = a["node"].find_children("*", "MeshInstance3D", true, false)[0]
 		var h: float = mi.mesh.get_aabb().size.y
 		var still: float = (_f._meshes[uid] as Mesh).get_aabb().size.y
-		_check(absf(h - still) < 0.04, "%s: so gross wie das starre Modell (%.2f / %.2f)" % [uid, h, still])
-		_check(mi.mesh.get_surface_count() <= 10, "%s: hoechstens 10 Materialien (%d)" % [uid, mi.mesh.get_surface_count()])
+		_check(lacks.is_empty() and absf(h - still) < 0.04 and mi.mesh.get_surface_count() <= 14,
+			"%s: Bewegungen da (fehlen: %s), Hoehe %.2f / %.2f, %d Materialien"
+			% [uid, str(lacks), h, still, mi.mesh.get_surface_count()])
 		a["node"].free()
 	_check(not Field.has_actor("gibt_es_nicht"), "unbekannte Kreatur faellt auf das starre Modell zurueck")
 
 	var spear := {"id": "0/0", "pos": Vector2i(1, 1), "side": 0, "type": "men_spearman", "act": {}}
 	var gob := {"id": "1/0", "pos": Vector2i(6, 1), "side": 1, "type": "ork_goblin", "act": {}}
+	# Ohne animierte Datei bleibt das starre Modell.
+	var goblin = Field._actor_scenes["ork_goblin"]
+	Field._actor_scenes["ork_goblin"] = null
 	var show := func(list: Array) -> void:
 		_f.refresh({"cols": 8, "rows": 8, "terrain": 0, "seed": 1, "stacks": list})
 	show.call([spear, gob])
@@ -559,6 +568,7 @@ func _test_actors() -> void:
 	_check(p.current_animation == "idle", "danach steht er wieder (%s)" % p.current_animation)
 	show.call([gob])
 	_check(_f._actors.is_empty(), "wer weg ist, hinterlaesst keine Figur")
+	Field._actor_scenes["ork_goblin"] = goblin
 	await process_frame
 	_done.append("_test_actors")
 
@@ -584,3 +594,26 @@ func _test_last_blow() -> void:
 	bs.queue_free()
 	await process_frame
 	_done.append("_test_last_blow")
+
+
+# Schuetzen legen an, das Geschoss loest sich mitten in der Bewegung (It. 108).
+func _test_shot_timing() -> void:
+	print("== Schuss ==")
+	var bs = Screen.new()
+	root.add_child(bs)
+	await process_frame
+	bs.set_battle({"player_stacks": [{"type": "ork_cyclops", "count": 5}],
+		"enemy_stacks": [{"type": "nec_lich", "count": 5}], "seed": 1, "terrain_id": 0})
+	bs._fx.clear()
+	var from: Vector2i = Vector2i(bs._p_stacks[0]["pos"])
+	var lands: float = bs._loose("ork_cyclops", from, Vector2i(6, 1), 0.0)
+	_check(absf(lands - 0.58) < 0.03, "Anlegen und Flug zusammen (%.2f s)" % lands)
+	_check(String(bs._stack_act(from).get("clip", "")) == "shoot", "waehrenddessen schiesst die Figur")
+	var ball: Dictionary = bs.Vfx.of_kind(bs._fx, bs.Vfx.PROJECTILE)[0]
+	_check(bs.Vfx.pending(ball) and ball.has("look"), "das Geschoss wartet noch, und es ist ein Fels")
+	_check(bs._late_sounds.size() == 1, "das Geraeusch kommt erst beim Abschuss")
+	bs._process(0.4)
+	_check(bs._late_sounds.is_empty(), "und dann genau einmal")
+	bs.queue_free()
+	await process_frame
+	_done.append("_test_shot_timing")

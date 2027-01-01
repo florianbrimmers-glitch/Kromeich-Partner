@@ -570,7 +570,7 @@ func _show_actor(s: Dictionary, side: int) -> void:
 	if act.has("dir") and Vector2i(act["dir"]) != Vector2i.ZERO:
 		var d: Vector2i = act["dir"]
 		a["face"] = atan2(float(d.x), float(d.y) * ROW)
-	elif clip != "die" and not (clip == "" and String(a["clip"]) == "attack"):
+	elif clip != "die" and not (clip == "" and String(a["clip"]) in ["attack", "shoot"]):
 		a["face"] = FACING[side]
 	a["fly"] = bool(s.get("flying", false))
 	_play(a, clip, float(act.get("sec", 0.0)), hash(id))
@@ -584,7 +584,7 @@ func _play(a: Dictionary, clip: String, sec: float, phase: int) -> void:
 	a["act"] = clip
 	var p: AnimationPlayer = a["player"]
 	if clip == "":
-		if String(a["clip"]) in ["attack", "hit"] and p.is_playing():
+		if String(a["clip"]) in ["attack", "shoot", "hit"] and p.is_playing():
 			p.clear_queue()
 			p.queue("idle")
 			return
@@ -595,6 +595,8 @@ func _play(a: Dictionary, clip: String, sec: float, phase: int) -> void:
 			# Nicht im Gleichtakt atmen.
 			p.seek(float(absi(phase) % 100) * 0.01 * p.get_animation("idle").length, true)
 		return
+	if not p.has_animation(clip):
+		clip = "attack"     # Schuss ohne eigene Bewegung
 	a["clip"] = clip
 	var speed: float = 1.0
 	if clip == "die":

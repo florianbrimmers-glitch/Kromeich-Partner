@@ -222,8 +222,13 @@ def elf_unicorn(u):
     parts += fg.mane_tail(Q, pts, "#e8e0f0", mane=False)
     px, py, pz = hd["poll"]
     hl = Q.head
-    parts.append(cone(hl * 0.08, 0.0, hl * 1.3, (0, py - hl * 0.45, pz + hl * 0.42),
-                      GOLD, rot=(rad(-48), 0, 0), verts=8))
+    # Aus der Stirn nach vorn-oben. Bis It. 108 zeigte es nach hinten und
+    # schwebte frei vor dem Kopf.
+    tilt = rad(50)
+    root = (py - hl * 0.14, pz + hl * 0.02)
+    parts.append(cone(hl * 0.08, 0.0, hl * 1.2,
+                      (0, root[0] - math.sin(tilt) * hl * 0.6, root[1] + math.cos(tilt) * hl * 0.6),
+                      GOLD, rot=(tilt, 0, 0), verts=8))
     return parts
 
 
@@ -281,12 +286,16 @@ def _dragon(u, body, belly, wing, bone_only=False):
     # Kopf: Schaedel und Schnauze, schraeg nach unten-vorn.
     skull = (0, ny - 0.02, nz + 0.05)
     snout = (0, ny - 0.30, nz - 0.06)
-    parts.append(tube("dhead", [skull, snout], [G * 0.45, G * 0.24], body))
+    # Beginnt IM Hals, sonst schwebt der Kopf vor ihm (It. 108).
+    parts.append(tube("dhead", [(0, ny + 0.13, nz - 0.11), skull,
+                                fg.lerp(skull, snout, 0.55), snout],
+                      [G * 0.30, G * 0.45, G * 0.36, G * 0.24], body))
     for sx in (-1, 1):
-        parts.append(tube("dhorn", [(sx * G * 0.25, skull[1] + 0.03, skull[2] + 0.06),
+        parts.append(tube("dhorn", [(sx * G * 0.12, skull[1] - 0.05, skull[2] + 0.0),
+                                    (sx * G * 0.25, skull[1] + 0.03, skull[2] + 0.06),
                                     (sx * G * 0.45, skull[1] + 0.18, skull[2] + 0.18),
                                     (sx * G * 0.40, skull[1] + 0.30, skull[2] + 0.22)],
-                          [G * 0.12, G * 0.07, G * 0.02], "#e8dcc0"))
+                          [G * 0.12, G * 0.12, G * 0.07, G * 0.02], "#e8dcc0"))
         eye = "#e8d050" if not bone_only else "#c83a2a"
         parts.append(ball(G * 0.07, (sx * G * 0.22, skull[1] - 0.10, skull[2] + 0.05),
                           eye, subdiv=1))

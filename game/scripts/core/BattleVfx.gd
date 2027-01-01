@@ -39,6 +39,8 @@ const MOVE := "move"             # Token gleitet zum Zielfeld
 # derselben Uhr wie alles andere: sie skaliert mit fx_speed und
 # verschwindet bei fx_speed = 0 sofort.
 const PAUSE := "pause"
+# Zielen vor dem Schuss (It. 108). Kein Zeichnen - die 3D-Figur legt an.
+const AIM := "aim"
 
 # Dauer je Art in Sekunden. Alle an einer Stelle, damit sich das Tempo
 # des Kampfes zentral drehen laesst.
@@ -58,7 +60,7 @@ const DUR := {
 
 # Effekte, die die Zugkette AUFHALTEN. Schadenszahlen und Popups laufen
 # nebenher aus - sonst steht der Kampf 0.8 s pro Schlag still.
-const BLOCKING := [LUNGE, PROJECTILE, IMPACT, DEATH, WALL_BREAK, MOVE, PAUSE]
+const BLOCKING := [LUNGE, PROJECTILE, IMPACT, DEATH, WALL_BREAK, MOVE, PAUSE, AIM]
 
 # Ab diesem Schaden wackelt der Bildschirm. Ohne Schwelle zappelt er bei
 # jedem Goblin-Kratzer.
@@ -259,14 +261,23 @@ static func hit(queue: Array, at: Vector2i, dmg: int, col: Color = Color(1, 1, 1
 
 # Rueckgabe: Flugdauer. Der Aufrufer benutzt sie als Verzoegerung fuer die
 # Treffer-Effekte, damit der Einschlag ankommt, wenn das Geschoss da ist.
-static func shot(queue: Array, from: Vector2i, to: Vector2i, high: bool = false) -> float:
+# `delay`: so lange wartet das Geschoss; sie steckt in der Rueckgabe.
+static func shot(queue: Array, from: Vector2i, to: Vector2i, high: bool = false,
+		delay: float = 0.0) -> float:
 	var d: float = DUR[PROJECTILE] * (1.6 if high else 1.0)
 	spawn(queue, PROJECTILE, {
 		"from": from, "to": to,
 		"lift": 1.4 if high else 0.45,
-		"dur": d,
+		"dur": d, "delay": delay,
 	})
-	return d
+	return delay + d
+
+
+# Die Figur legt an und schiesst; das Geschoss loest sich in der Mitte.
+# Rueckgabe: wann.
+static func aim(queue: Array, from: Vector2i, to: Vector2i, delay: float) -> float:
+	spawn(queue, AIM, {"from": from, "to": to, "delay": delay, "dur": SHOOT_SEC})
+	return delay + SHOOT_SEC * 0.5
 
 
 static func lunge(queue: Array, from: Vector2i, to: Vector2i) -> void:
@@ -286,6 +297,7 @@ static func died(queue: Array, at: Vector2i, uid: String, side: int,
 # Zeit als ein Ruck. Alle anderen behalten DUR.
 const STRIKE_SEC := 0.52
 const STEP_SEC := 0.20
+const SHOOT_SEC := 0.60
 const DIE_SEC := 1.30
 const DIE_HOLD := 0.60
 
