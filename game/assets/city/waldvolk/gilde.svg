@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Erzeugt von tools/gen_city_buildings.py - nicht von Hand editieren.
+     Bodenraute-Mitte bei y=288 (CityScreen SPRITE_GROUND_FRAC 0.56). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<polygon points="155.3,294.0 256.0,243.7 356.7,294.0 256.0,344.4" fill="#000000" opacity="0.30"/>
+<path d="M 161.0 148.0 L 161.0 288.0 A 95.0 47.5 0 0 0 351.0 288.0 L 351.0 148.0 Z" fill="#a8874f" stroke="#1f2a14" stroke-width="2"/>
+<path d="M 267.4 148.0 L 267.4 288.0 A 95.0 47.5 0 0 0 351.0 288.0 L 351.0 148.0 Z" fill="#7b6034" opacity="0.55"/>
+<ellipse cx="256.0" cy="148.0" rx="95.0" ry="47.5" fill="#3b7130" stroke="#1f2a14" stroke-width="2"/>
+<path d="M 236.0 294.0 L 236.0 259.9 A 20.0 27.9 0 0 1 276.0 259.9 L 276.0 294.0 Z" fill="#5c4527" stroke="#1f2a14" stroke-width="2"/>
+<rect x="243.0" y="166.0" width="26.0" height="36.0" rx="11.7" fill="#ffe89a" stroke="#1f2a14" stroke-width="2"/>
+<polygon points="182.0,154.0 198.0,162.0 222.0,74.0" fill="#6b5330" stroke="#1f2a14" stroke-width="2.0" stroke-linejoin="round"/>
+<polygon points="330.0,154.0 314.0,162.0 290.0,74.0" fill="#6b5330" stroke="#1f2a14" stroke-width="2.0" stroke-linejoin="round"/>
+<circle cx="256.0" cy="114.0" r="42" fill="#ffe89a" opacity="0.28"/>
+<circle cx="256.0" cy="114.0" r="30" fill="#ffe89a" stroke="#1f2a14" stroke-width="2"/>
+<circle cx="246.0" cy="103.0" r="9" fill="#ffffff" opacity="0.8"/>
+<ellipse cx="171.0" cy="297.0" rx="26.0" ry="17.2" fill="#356328"/>
+<ellipse cx="149.0" cy="302.0" rx="19.0" ry="12.5" fill="#356328"/>
+<ellipse cx="185.0" cy="303.0" rx="16.0" ry="10.6" fill="#356328"/>
+<ellipse cx="167.0" cy="294.0" rx="26.0" ry="17.2" fill="#6fa74b"/>
+<ellipse cx="145.0" cy="299.0" rx="19.0" ry="12.5" fill="#6fa74b"/>
+<ellipse cx="181.0" cy="300.0" rx="16.0" ry="10.6" fill="#6fa74b"/>
+<path d="M 167.0 280.0 Q 181.0 236.0 171.0 198.0" fill="none" stroke="#356328" stroke-width="5" stroke-linecap="round"/>
+<ellipse cx="175.0" cy="260.0" rx="13" ry="8" fill="#6fa74b"/>
+<ellipse cx="177.0" cy="234.0" rx="13" ry="8" fill="#6fa74b"/>
+<ellipse cx="179.0" cy="208.0" rx="13" ry="8" fill="#6fa74b"/>
+<ellipse cx="349.0" cy="297.0" rx="26.0" ry="17.2" fill="#356328"/>
+<ellipse cx="371.0" cy="302.0" rx="19.0" ry="12.5" fill="#356328"/>
+<ellipse cx="335.0" cy="303.0" rx="16.0" ry="10.6" fill="#356328"/>
+<ellipse cx="345.0" cy="294.0" rx="26.0" ry="17.2" fill="#6fa74b"/>
+<ellipse cx="367.0" cy="299.0" rx="19.0" ry="12.5" fill="#6fa74b"/>
+<ellipse cx="331.0" cy="300.0" rx="16.0" ry="10.6" fill="#6fa74b"/>
+<path d="M 345.0 280.0 Q 331.0 236.0 341.0 198.0" fill="none" stroke="#356328" stroke-width="5" stroke-linecap="round"/>
+<ellipse cx="337.0" cy="260.0" rx="13" ry="8" fill="#6fa74b"/>
+<ellipse cx="335.0" cy="234.0" rx="13" ry="8" fill="#6fa74b"/>
+<ellipse cx="333.0" cy="208.0" rx="13" ry="8" fill="#6fa74b"/>
+</svg>
