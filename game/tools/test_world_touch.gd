@@ -192,6 +192,20 @@ func _test_pan_and_pinch() -> void:
 		wm._zoom_to(9999.0, Vector2(9, 13), mid)
 		_check(absf(area.x / wm._tile_size - wm.MIN_TILES_ACROSS) < 0.01, "%s: engste Stufe" % tag)
 
+		# Jede Randspalte und -zeile ist ganz zu sehen, auf JEDER Stufe
+		# (It. 112: herangezoomt blieb die aeusserste Spalte abgeschnitten).
+		var cut: Array = []
+		for across in [4.5, 6.0, 9.0, 13.0]:
+			wm._zoom_to(area.x / across, Vector2(9, 13), mid)
+			for corner in [Vector2i(0, 0), Vector2i(wm.MAP_WIDTH - 1, wm.MAP_HEIGHT - 1)]:
+				wm._center_view_on(corner)
+				var lo: Vector2 = wm._map_point_at(Vector2.ZERO)
+				var hi: Vector2 = wm._map_point_at(area)
+				if lo.x > corner.x + 0.01 or lo.y > corner.y + 0.01 \
+						or hi.x < corner.x + 0.99 or hi.y < corner.y + 0.99:
+					cut.append("%s bei %.1f" % [corner, across])
+		_check(cut.is_empty(), "%s: am Rand ist kein Feld abgeschnitten (%s)" % [tag, str(cut)])
+
 		# Verlorenes Loslassen (App-Wechsel): der naechste Finger ist ein
 		# normaler Finger, kein halber Zoom.
 		_touch(wm, 1, b, true)

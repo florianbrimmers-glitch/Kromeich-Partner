@@ -2268,6 +2268,18 @@ func _draw_counts_3d() -> void:
 	var c: float = _field3d.cell_pixels()
 	if c <= 1.0:
 		return
+	# Wer ist dran: derselbe Pfeil wie ueber dem Helden auf der Karte. ZUERST
+	# gezeichnet - sonst verdeckt er die Zahl des Trupps dahinter.
+	var act: Dictionary = _active_stack()
+	if not act.is_empty() and not _tactics_phase and not _finished:
+		var tip: Vector2 = _field3d.project_cell(Vector2i(act["pos"]),
+			_field3d.figure_height(String(act["type"])) + 0.12)
+		var w: float = c * 0.23
+		var tri := PackedVector2Array([tip, tip + Vector2(-w, -w * 1.1),
+			tip + Vector2(w, -w * 1.1)])
+		_grid_area.draw_colored_polygon(tri, _field3d.ACTIVE_COLOR[clampi(int(act["side"]), 0, 1)])
+		tri.append(tip)
+		_grid_area.draw_polyline(tri, Color(0.16, 0.10, 0.02), maxf(2.0, c * 0.03), true)
 	for arr in [_p_stacks, _e_stacks]:
 		for st in arr:
 			var sd: Dictionary = st as Dictionary
@@ -2284,17 +2296,6 @@ func _draw_counts_3d() -> void:
 			_draw_status_marker(head + Vector2(0.0, c * 0.30), c, sd)
 			if bool(sd.get("waited", false)):
 				_draw_wait_marker(head + Vector2(0.0, c * 0.10), c * 0.40)
-	# Wer ist dran: derselbe gelbe Pfeil wie ueber dem Helden auf der Karte.
-	var act: Dictionary = _active_stack()
-	if not act.is_empty() and not _tactics_phase and not _finished:
-		var tip: Vector2 = _field3d.project_cell(Vector2i(act["pos"]),
-			_field3d.figure_height(String(act["type"])) + 0.12)
-		var w: float = c * 0.17
-		var tri := PackedVector2Array([tip, tip + Vector2(-w, -w * 1.1),
-			tip + Vector2(w, -w * 1.1)])
-		_grid_area.draw_colored_polygon(tri, Color(1.0, 0.82, 0.22))
-		tri.append(tip)
-		_grid_area.draw_polyline(tri, Color(0.16, 0.10, 0.02), maxf(2.0, c * 0.03), true)
 
 
 # Schild zu Fuessen der Figur (It. 101): Mannstaerke auf dunklem Grund, Rand in

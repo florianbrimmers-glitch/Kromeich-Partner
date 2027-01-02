@@ -295,8 +295,9 @@ func _test_field_places_everything() -> void:
 	_check(_count("ob_stone") == 1, "ein Hindernis (%d)" % _count("ob_stone"))
 	# Seit It. 73: Ringe nur noch unter Einheiten, die Reichweite liegt als
 	# durchscheinende Felder (wie in Heroes 4 die einzige sichtbare Spur des
-	# Rasters). Drei Stapel -> drei Ringe; zwei Laufziele + ein Angriffsziel.
-	_check(_count("marker_ring") == 3, "drei Ringe (%d)" % _count("marker_ring"))
+	# Rasters). Drei Stapel -> zwei Ringe und die Scheibe des Trupps am Zug
+	# (It. 112); zwei Laufziele + ein Angriffsziel.
+	_check(_count("marker_ring") == 2 and _f._active_mark.visible, "zwei Ringe und eine Scheibe (%d)" % _count("marker_ring"))
 	_check(_count("marker_cell") == 3, "drei Reichweitenfelder (%d)" % _count("marker_cell"))
 	# Die Figuren wachsen im Kampf um einen festen Betrag (FIGURE_GROW):
 	# kleine deutlich, grosse wenig, und groesser bleibt groesser.
@@ -316,10 +317,10 @@ func _test_field_places_everything() -> void:
 	_f.refresh({"cols": 8, "rows": 8, "terrain": 0, "seed": 3,
 		"stacks": stacks, "obstacles": [], "move": [], "targets": [],
 		"zone": zone, "picked": Vector2i(1, 5)})
-	# 16 Zonenfelder als Flaechen, drei Stapelringe.
+	# 16 Zonenfelder als Flaechen, dazu Ringe und Scheibe.
 	_check(_count("marker_cell") == 16,
 		"Zonenflaeche aus 16 Feldern (%d)" % _count("marker_cell"))
-	_check(_count("marker_ring") == 3, "und drei Stapelringe (%d)" % _count("marker_ring"))
+	_check(_count("marker_ring") + int(_f._active_mark.visible) == 3, "und jeder Stapel ist markiert (%d Ringe)" % _count("marker_ring"))
 	# DIE FARBE DES RINGS WIRD HIER NICHT GEPRUEFT. `get_instance_color`
 	# liest headless nur Schwarz zurueck (der Dummy-Renderer haelt die
 	# Instanzdaten nicht vor) - ein Vergleich waere immer rot, und zwar
@@ -386,6 +387,26 @@ func _test_screen_integration() -> void:
 	_check(wrong.is_empty() and seen.size() == 3,
 		"alle drei Stapel stehen im Kontext an ihrem Platz (%s, %d)"
 			% [str(wrong), seen.size()])
+
+	# Wer dran ist, steht auf einer eigenen Scheibe statt auf einem Ring
+	# (It. 112) - in der Farbe seiner Seite, und sie gleitet zum Naechsten.
+	var act: Dictionary = bs.call("_active_stack")
+	f.refresh(bs.call("_field3d_ctx"))
+	_check(f._active_mark.visible and f._active_goal.is_equal_approx(
+		f._cell_pos(Vector2i(act["pos"])) + Vector3(0.0, 0.022, 0.0)), "die Scheibe liegt unter dem Trupp am Zug")
+	_check((f._active_mark.material_override as ShaderMaterial).get_shader_parameter("tint")
+		== f.ACTIVE_COLOR[int(act["side"])], "und traegt die Farbe seiner Seite")
+	_check((f._multi["marker_ring"] as MultiMeshInstance3D).multimesh.instance_count == 2,
+		"die beiden anderen stehen auf Ringen")
+	f._active_mark.position = Vector3.ZERO
+	for k in 60:
+		f._process(0.05)
+	_check(f._active_mark.position.distance_to(f._active_goal) < 0.01, "sie gleitet an ihr Ziel")
+	var idle_ctx: Dictionary = bs.call("_field3d_ctx")
+	for st in (idle_ctx["stacks"] as Array):
+		(st as Dictionary)["active"] = false
+	f.refresh(idle_ctx)
+	_check(not f._active_mark.visible, "ist niemand dran, liegt keine")
 
 	# Der Tipp muss dieselbe Zelle treffen, auf der die Ansicht zeichnet.
 	var bad: Array = []

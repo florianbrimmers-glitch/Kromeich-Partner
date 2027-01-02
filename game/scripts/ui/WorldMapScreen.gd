@@ -572,6 +572,10 @@ var _zoom_set: bool = false
 # In 3D darf die Bildmitte bis auf so viele Kacheln an den Kartenrand;
 # dahinter liegt Nebel. In 2D endet das Bild am Rand.
 const EDGE_TILES := 3.0
+# So viel Nebel bleibt jenseits des Randes mindestens sichtbar (It. 112).
+# Ganz herangezoomt sieht man nur 2.25 Felder weit: mit festen 3 Feldern
+# Abstand blieb die aeusserste Spalte abgeschnitten und nicht erreichbar.
+const EDGE_PEEK := 0.9
 # 18 statt 12: rund 1 mm auf dem Handy. Darunter wurde mancher Tipp als
 # Ziehen gelesen und der Held blieb stehen.
 const DRAG_THRESHOLD: float = 18.0
@@ -1832,9 +1836,11 @@ func _clamp_view_offset() -> void:
 	var area: Vector2 = _map_area.size
 	if _is_3d():
 		var c: Vector2 = _view_center()
+		var half: Vector2 = area * 0.5 / _tile_size / Vector2(1.0, _view_vscale())
+		var m := Vector2(minf(EDGE_TILES, half.x - EDGE_PEEK), minf(EDGE_TILES, half.y - EDGE_PEEK))
 		_set_view_center(Vector2(
-			clampf(c.x, EDGE_TILES, float(MAP_WIDTH) - EDGE_TILES),
-			clampf(c.y, EDGE_TILES, float(MAP_HEIGHT) - EDGE_TILES)))
+			clampf(c.x, m.x, float(MAP_WIDTH) - m.x),
+			clampf(c.y, m.y, float(MAP_HEIGHT) - m.y)))
 		return
 	var map_px: Vector2 = Vector2(MAP_WIDTH, MAP_HEIGHT) * _tile_size
 	if map_px.x <= area.x:
@@ -8710,7 +8716,7 @@ func _on_back() -> void:
 	# alles seit dem letzten Tagesende war weg - auf einem Handy ist
 	# "kurz rausgehen" der Normalfall, nicht die Ausnahme.
 	_save_now()
-	get_tree().change_scene_to_file("res://scenes/Main.tscn")
+	get_tree().change_scene_to_file.call_deferred("res://scenes/Main.tscn")
 
 
 # Frischer Stand ins Protokoll, nicht der vom letzten Tagesende.

@@ -84,7 +84,7 @@ func _on_continue_pressed() -> void:
 	var sm := get_node_or_null(^"/root/SaveManager")
 	if sm != null:
 		sm.pending_load = save
-	get_tree().change_scene_to_file("res://scenes/WorldMap.tscn")
+	get_tree().change_scene_to_file.call_deferred("res://scenes/WorldMap.tscn")
 
 func _on_worldmap_pressed() -> void:
 	# "Weltkarte" oeffnet jetzt den Neues-Spiel-Dialog (Fraktion + Seed)
@@ -236,5 +236,5 @@ func _on_faction_chosen(fid: int) -> void:
 	var sm := get_node_or_null(^"/root/SaveManager")
 	if sm != null:
 		sm.pending_new_game = {"seed": seed_val, "faction": fid}
-	get_tree().change_scene_to_file("res://scenes/WorldMap.tscn")
+	get_tree().change_scene_to_file.call_deferred("res://scenes/WorldMap.tscn")
 

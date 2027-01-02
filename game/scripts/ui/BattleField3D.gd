@@ -83,10 +83,6 @@ const LIGHT_SATURATION := 0.62
 # Seitenfarben. Dieselbe Sprache wie auf der Weltkarte: das Modell zeigt
 # WAS dort steht, der Ring darunter WEM es gehoert.
 const SIDE_COLOR := [Color(1.0, 0.90, 0.45), Color(0.90, 0.30, 0.28)]
-# Der Stack, der gerade zieht. Weiss statt der Seitenfarbe: die Frage "wer
-# ist dran" ist eine andere als "wem gehoert das", und zwei Rottoene
-# nebeneinander waeren nicht zu unterscheiden.
-const ACTIVE_RING := Color(1.0, 1.0, 1.0, 0.95)
 # Der Stapel, den man gerade umstellt.
 const PICKED_RING := Color(0.55, 0.85, 1.0, 0.95)
 
@@ -160,7 +156,44 @@ func _init() -> void:
 func _ready() -> void:
 	super()
 	_register_cell_marker()
+	_build_active_mark()
 	_soften_light()
+
+
+# --- Wer ist dran (It. 112) -------------------------------------------------
+#
+# Bis It. 111 ein weisser Ring statt eines cremefarbenen: auf dem Handy nicht
+# zu erkennen. Jetzt eine gefuellte, pulsierende Scheibe, die beim Zugwechsel
+# zum naechsten Trupp GLEITET - Bewegung findet das Auge von allein.
+const ACTIVE_SHADER := preload("res://scripts/ui/battle_active.gdshader")
+const ACTIVE_COLOR := [Color(1.0, 0.58, 0.0), Color(1.0, 0.16, 0.06)]
+var _active_mark: MeshInstance3D = null
+var _active_goal := Vector3.INF
+
+
+func _build_active_mark() -> void:
+	_active_mark = MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2.ONE * 1.34 * CELL
+	_active_mark.mesh = pm
+	var mat := ShaderMaterial.new()
+	mat.shader = ACTIVE_SHADER
+	# Ueber den Reichweite-Feldern.
+	mat.render_priority = 1
+	_active_mark.material_override = mat
+	_active_mark.visible = false
+	add_child(_active_mark)
+
+
+func _set_active(cell: Vector2i, side: int) -> void:
+	if side < 0:
+		_active_mark.visible = false
+		return
+	_active_goal = _cell_pos(cell) + Vector3(0.0, 0.022, 0.0)
+	if not _active_mark.visible:
+		_active_mark.visible = true
+		_active_mark.position = _active_goal
+	(_active_mark.material_override as ShaderMaterial).set_shader_parameter("tint", ACTIVE_COLOR[side])
 
 
 # Durchscheinendes Feld fuer die Reichweite, als eigenes "Modell", damit es
@@ -437,6 +470,7 @@ func refresh(ctx: Dictionary) -> void:
 		add.call(model, cell, 0.0, rot, Color.WHITE)
 
 	var seen: Dictionary = {}
+	var at_turn: Array = [Vector2i.ZERO, -1]
 	for s in (ctx.get("stacks", []) as Array):
 		var sd2: Dictionary = s as Dictionary
 		var cell2: Vector2i = sd2["pos"]
@@ -449,9 +483,13 @@ func refresh(ctx: Dictionary) -> void:
 		if sd2.has("id") and has_actor(String(sd2["type"])):
 			seen[String(sd2["id"])] = true
 			_show_actor(sd2, side)
-			if not sd2.has("fall"):
+			if sd2.has("fall"):
+				pass
+			elif bool(sd2.get("active", false)) and cell2 != picked:
+				at_turn = [cell2, side]
+			else:
 				ring.append({"pos": _cell_pos(cell2), "color": PICKED_RING if cell2 == picked
-					else ACTIVE_RING if bool(sd2.get("active", false)) else SIDE_COLOR[side]})
+					else SIDE_COLOR[side]})
 			continue
 		if not per_model.has(String(sd2.get("type", ""))):
 			per_model[String(sd2.get("type", ""))] = []
@@ -467,11 +505,13 @@ func refresh(ctx: Dictionary) -> void:
 		if sd2.has("fall"):
 			continue
 		var rc: Color = SIDE_COLOR[side]
-		if bool(sd2.get("active", false)):
-			rc = ACTIVE_RING
 		if cell2 == picked:
 			rc = PICKED_RING
+		elif bool(sd2.get("active", false)):
+			at_turn = [cell2, side]
+			continue
 		ring.append({"pos": _cell_pos(cell2), "color": rc})
+	_set_active(at_turn[0], at_turn[1])
 	for id in _actors.keys():
 		if not seen.has(id):
 			(_actors[id]["node"] as Node3D).queue_free()
@@ -493,6 +533,8 @@ func refresh(ctx: Dictionary) -> void:
 
 func _process(delta: float) -> void:
 	_clock += delta
+	if _active_mark.visible:
+		_active_mark.position = _active_mark.position.lerp(_active_goal, minf(1.0, delta * 11.0))
 	_breathe()
 	for a in _actors.values():
 		if String(a["act"]) == "" and String(a["clip"]) != "idle" \
