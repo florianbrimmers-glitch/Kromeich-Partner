@@ -36,6 +36,7 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blender_kit as bk  # noqa: E402
 import gen_unit_sprites as spr  # noqa: E402
+import surfaces  # noqa: E402
 
 box = bk.box
 cone = bk.cone
@@ -176,20 +177,37 @@ def yaw_for(uid):
     return (8.0 + float(h % 9)) * (1 if (h >> 4) & 1 else -1)
 
 
+def _tall(ob):
+    zs = [v.co.z for v in ob.data.vertices]
+    return max(zs) - min(zs)
+
+
+def _grown(ob, raw):
+    """Die Punkte sind hier schon fertig skaliert, die UV noch nicht."""
+    k = _tall(ob) / raw
+    for d in ob.data.uv_layers.active.data:
+        if d.uv[0] > -50:
+            d.uv = (d.uv[0] * k, d.uv[1] * k)
+    return 1.0
+
+
 def build(unit):
     import figures_units as fu
     uid = unit["id"]
     if uid not in spr.RECIPES:
         raise SystemExit("Ohne Rezept: %s" % uid)
     out = fu.BUILD[uid](unit)
+    surfaces.dress_parts(uid, out)
     ob = merge(uid, out)
     # HARTE KANTEN, wo Flaechen im Winkel stossen (Helmrand, Klinge,
     # Schild, Sohle), weich, wo sie fliessen (Haut). Alles glatt
     # schattiert war der zweite Grund fuer das "Rundliche" (It. 74b).
     bpy.ops.object.shade_smooth_by_angle(angle=rad(40))
+    raw = _tall(ob)
     ob.rotation_euler = (0, 0, rad(yaw_for(uid)))
     bpy.ops.object.transform_apply(rotation=True)
     fit_to_tier(ob, int(unit["tier"]))
+    surfaces.finish(ob, _grown(ob, raw))
     if uid == "nec_wight":
         # ERST NACH dem Einpassen anheben: fit_to_tier setzt die
         # Unterkante auf null, und damit stand das Gespenst wieder auf dem
@@ -216,39 +234,46 @@ OBSTACLES = {
 }
 
 
+surfaces.add_static("rock", ["#8e8880", "#9d968c"])
+surfaces.add_static("bark", ["#7a5a34", "#5a4025"])
+surfaces.add_static("leaf", ["#2c5220", "#3e6c20", "#4a7a26"])
+surfaces.add_static("masonry", ["#9a9086", "#7f766d"])
+surfaces.add_static("stone", ["#8b8279"])      # Bruchstelle
+
+
 def make_obstacles():
     stone = "#8e8880"
-    merge("ob_stone", [
+    surfaces.merge_static("ob_stone", [
         box((0.22, 0.20, 0.15), (0, 0, 0.15), stone, 0.06,
             rot=(0, 0, rad(14))),
         box((0.13, 0.12, 0.20), (0.16, -0.09, 0.20), "#9d968c", 0.05,
             rot=(0, rad(8), rad(-24))),
     ])
-    merge("ob_log", [
+    surfaces.merge_static("ob_log", [
         box((0.34, 0.11, 0.11), (0, 0, 0.11), "#7a5a34", 0.09,
             rot=(0, 0, rad(-9))),
         box((0.05, 0.05, 0.09), (-0.30, 0.06, 0.20), "#5a4025", 0.02,
             rot=(0, rad(38), 0)),
     ])
-    merge("ob_bush", [
+    surfaces.merge_static("ob_bush", [
         box((0.20, 0.18, 0.13), (0, 0, 0.13), "#2c5220", 0.08),
         box((0.13, 0.12, 0.10), (0.09, -0.07, 0.30), "#3e6c20", 0.06),
         box((0.09, 0.09, 0.08), (-0.11, 0.06, 0.26), "#4a7a26", 0.05),
     ])
     # Sumpfloch: eine EINGESENKTE Flaeche. Als Huegel waere es das
     # Gegenteil von dem, was es im Kampf bedeutet.
-    merge("ob_swamp", [
+    surfaces.merge_static("ob_swamp", [
         box((0.40, 0.36, 0.035), (0, 0, -0.02), "#3a4a28", 0.03),
         box((0.24, 0.20, 0.02), (0.03, -0.04, 0.005), "#55663a", 0.02),
     ])
-    merge("ob_wall", [
+    surfaces.merge_static("ob_wall", [
         box((0.44, 0.13, 0.30), (0, 0, 0.30), "#9a9086", 0.03),
         box((0.46, 0.15, 0.05), (0, 0, 0.63), "#7f766d", 0.02),
     ])
     # Gerissene Mauer: dieselbe Silhouette mit einer Luecke oben - der
     # Spieler soll sehen, wo die naechste Katapultkugel die Bresche
     # schlaegt.
-    merge("ob_wall_cracked", [
+    surfaces.merge_static("ob_wall_cracked", [
         box((0.44, 0.13, 0.20), (0, 0, 0.20), "#9a9086", 0.03),
         box((0.15, 0.13, 0.14), (-0.28, 0, 0.47), "#8b8279", 0.03),
         box((0.11, 0.13, 0.09), (0.30, 0, 0.44), "#8b8279", 0.03,

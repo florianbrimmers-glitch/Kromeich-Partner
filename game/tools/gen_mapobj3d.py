@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blender_kit as bk  # noqa: E402
 import city_kit as ck  # noqa: E402
 import figures as fg  # noqa: E402
+import surfaces  # noqa: E402
 
 rad = math.radians
 
@@ -44,8 +45,14 @@ GLASS = "#2a3240"
 GLOW = "#ffcf7a"
 
 
+surfaces.add_palette(dict(wall=STONE, wall_dark=STONE_DARK, wood=WOOD, timber=WOOD_DARK,
+                          roof=ROOF, rows=ROOF_ROWS, banner=RED, trim=GOLD))
+
+
 def obj(name, parts):
-    ob = bk.merge(name, parts)
+    # Schwacher Eckenschatten: auf der Karte liegt schon Gelaendeschatten, und
+    # die Burg ist dort nur zwei Daumennagel gross.
+    ob = surfaces.merge_static(name, parts, shade=0.30)
     bpy.ops.object.shade_smooth_by_angle(angle=rad(35))
     return ob
 
@@ -780,6 +787,7 @@ def main():
         out = sys.argv[sys.argv.index("--") + 1]
     except (ValueError, IndexError):
         out = "mapobj.glb"
+    surfaces.report()
     bk.export(out)
 
 

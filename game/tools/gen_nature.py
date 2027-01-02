@@ -44,6 +44,7 @@ import mathutils
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import blender_kit as bk  # noqa: E402
+import surfaces  # noqa: E402
 
 SKIN_FATTEN = 1.45
 
@@ -346,6 +347,11 @@ PINE = ["#2f5a2c", "#386633", "#2a5028"]
 BUSH = ["#4a7a2c", "#5a8a32", "#3f6c28"]
 
 
+surfaces.add_static("foliage", LEAF + LEAF_WARM + PINE + BUSH + AUTUMN + SHRUB_GREEN)
+surfaces.add_static("bark", ["#5a4630", "#4f3b28", "#3b2a20", "#4a3a2c"])
+surfaces.add_static("rock", ["#7d7a72", "#676964", "#5f615d", "#71736e"])
+
+
 def main():
     try:
         out = sys.argv[sys.argv.index("--") + 1]
@@ -356,7 +362,7 @@ def main():
     made = []
 
     def build(name, parts):
-        ob = bk.merge(name, parts)
+        ob = surfaces.merge_static(name, parts, shade=0.75)
         made.append("%s(%d)" % (name, len(ob.data.polygons)))
 
     for i in range(3):
@@ -400,6 +406,7 @@ def main():
                                              AUTUMN))
     print("NATUR:", ", ".join(made))
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    surfaces.report()
     bk.export(out)
 
 

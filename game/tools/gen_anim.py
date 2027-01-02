@@ -33,6 +33,7 @@ import blender_kit as bk  # noqa: E402
 import figures as fg  # noqa: E402
 import figures_units as fu  # noqa: E402
 import gen_creatures as gc  # noqa: E402
+import surfaces  # noqa: E402
 
 FPS = 30
 V = Vector
@@ -976,7 +977,8 @@ def one_material_per_colour(ob):
     first, to, keep = {}, {}, []
     for i, m in enumerate(me.materials):
         b = m.node_tree.nodes.get("Principled BSDF")
-        key = tuple(round(c, 3) for c in b.inputs["Base Color"].default_value)
+        key = (m.name.split(".")[0],) if "_" in m.name else tuple(
+            round(c, 3) for c in b.inputs["Base Color"].default_value)
         if key not in first:
             first[key] = len(keep)
             keep.append(m)
@@ -1008,6 +1010,7 @@ def fit_factor(mesh_ob, unit):
 def build(unit, path):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bk._mat_cache.clear()     # gehoerte zur vorigen Szene
+    surfaces.reset()
     bpy.context.scene.render.fps = FPS
     uid = unit["id"]
     tap = Tap()
@@ -1019,10 +1022,12 @@ def build(unit, path):
         # Was kein Baustein war (Schnabel, Rippen, Hoerner).
         if not ob.vertex_groups:
             rig.adopt(ob)
+    surfaces.dress_parts(uid, parts)
     mesh = bk.merge(uid, parts)
     bpy.ops.object.shade_smooth_by_angle(angle=math.radians(40))
     one_material_per_colour(mesh)
     k, base = fit_factor(mesh, unit)
+    surfaces.finish(mesh, k)
     S = Matrix.Scale(k, 4) @ Matrix.Translation((0, 0, -base))
     if uid == "nec_wight":
         # Schwebt wie in gen_creatures.build.
@@ -1083,7 +1088,8 @@ def build(unit, path):
     bpy.ops.export_scene.gltf(filepath=out, export_format="GLB", export_yup=True,
                               export_animations=True, export_animation_mode="NLA_TRACKS",
                               export_force_sampling=True, export_optimize_animation_size=True,
-                              export_def_bones=False)
+                              export_def_bones=False,
+                              export_vertex_color="ACTIVE")
     print("ANIM %s: %d Knochen, %d Flaechen, %d KB" % (
         uid, len(bones), len(mesh.data.polygons), os.path.getsize(out) // 1024))
 

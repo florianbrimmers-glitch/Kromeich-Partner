@@ -43,6 +43,7 @@ func _init() -> void:
 	await _test_actors()
 	await _test_last_blow()
 	await _test_shot_timing()
+	await _test_surfaces()
 
 	var missing: Array = []
 	for m in get_method_list():
@@ -617,3 +618,58 @@ func _test_shot_timing() -> void:
 	bs.queue_free()
 	await process_frame
 	_done.append("_test_shot_timing")
+
+
+# Gemalte Oberflaechen (It. 110).
+func _test_surfaces() -> void:
+	print("== Oberflaechen ==")
+	var bad_img: Array = []
+	for art in Scene3D.SURFACES:
+		for k in ["a", "n"]:
+			var t := load(Scene3D.SKIN_TEX % [Scene3D.SURFACES[art][0], k]) as Texture2D
+			if t == null or not t.get_image().has_mipmaps():
+				bad_img.append("%s_%s" % [art, k])
+	_check(bad_img.is_empty(), "jede Oberflaeche hat Farbe und Relief, mit Mipmaps (fehlt: %s)" % str(bad_img))
+
+	# Jede Kreatur, bewegt wie starr: jedes Material kennt seine Art, und was
+	# ein Relief traegt, hat UV und Tangenten.
+	var no_art: Array = []
+	var no_uv: Array = []
+	var flat: Array = []
+	var scenes: Array = [(load("res://assets/models/creatures.glb") as PackedScene).instantiate()]
+	for u in _units:
+		scenes.append((load(Scene3D.ACTOR_PATH % u["id"]) as PackedScene).instantiate())
+	for sc in scenes:
+		Scene3D.dress_all(sc)
+		for mi in (sc as Node).find_children("*", "MeshInstance3D", true, false):
+			var m: Mesh = (mi as MeshInstance3D).mesh
+			var painted := 0
+			for i in range(m.get_surface_count()):
+				var mat := m.surface_get_material(i) as StandardMaterial3D
+				var tag: String = "%s/%s" % [mi.name, mat.resource_name]
+				# Der Sumpf ist ein nasser Fleck, er bleibt glatt.
+				if Scene3D.art_of(mat) == "" and mi.name != "ob_swamp":
+					no_art.append(tag)
+				if mat.normal_enabled:
+					painted += 1
+					var f: int = m.surface_get_format(i)
+					if not (f & Mesh.ARRAY_FORMAT_TEX_UV) or not (f & Mesh.ARRAY_FORMAT_TANGENT) \
+							or not (f & Mesh.ARRAY_FORMAT_COLOR):
+						no_uv.append(tag)
+			if painted == 0 and mi.name != "ob_swamp":
+				flat.append(mi.name)
+		(sc as Node).free()
+	_check(no_art.is_empty(), "jedes Material kennt seine Art (ohne: %s)" % str(no_art.slice(0, 8)))
+	_check(no_uv.is_empty(), "was ein Relief traegt, hat UV, Tangenten und Eckenschatten (ohne: %s)" % str(no_uv.slice(0, 8)))
+	_check(flat.is_empty(), "keine Kreatur ist einfarbig glatt (%s)" % str(flat))
+
+	# Zweimal anziehen darf nicht zweimal aufhellen: Karte, Kampf und Stadt
+	# teilen sich die Materialien.
+	var one := StandardMaterial3D.new()
+	one.resource_name = "fur_e6e0d4"
+	one.albedo_color = Color("#e6e0d4")
+	Scene3D.dress(one)
+	var c: Color = one.albedo_color
+	Scene3D.dress(one)
+	_check(one.albedo_color == c and c.r > 1.0, "zweimal angezogen ist nicht zweimal aufgehellt")
+	_done.append("_test_surfaces")

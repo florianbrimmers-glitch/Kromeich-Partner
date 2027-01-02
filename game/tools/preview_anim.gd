@@ -14,6 +14,9 @@ extends SceneTree
 # (90 = wie der Spieler im Kampf). BRAUCHT EINEN GRAFIKKONTEXT.
 
 const COLS := 8
+const Scene3D := preload("res://scripts/ui/Scene3D.gd")
+# EditorSceneFormatImporter.IMPORT_GENERATE_TANGENT_ARRAYS: das Relief braucht sie.
+const WITH_TANGENTS := 8
 # [Bewegung, Zeitpunkt 0..1]; wer nicht schiesst, zeigt dort den Treffer.
 const MOMENTS := [["idle", 0.0], ["walk", 0.0], ["walk", 0.3], ["walk", 0.65],
 	["attack", 0.3], ["attack", 0.5], ["shoot", 0.45], ["die", 1.0]]
@@ -25,7 +28,7 @@ func _init() -> void:
 	var files: PackedStringArray = OS.get_environment("GLB").split(",", false)
 	var doc := GLTFDocument.new()
 	var st := GLTFState.new()
-	if doc.append_from_file(files[0], st) != OK:
+	if doc.append_from_file(files[0], st, WITH_TANGENTS) != OK:
 		push_error("glb nicht lesbar")
 		quit(1)
 		return
@@ -66,9 +69,10 @@ func _init() -> void:
 		for c in COLS:
 			if files.size() > 1 and c == 0:
 				st = GLTFState.new()
-				doc.append_from_file(files[r], st)
+				doc.append_from_file(files[r], st, WITH_TANGENTS)
 			var fig: Node3D = doc.generate_scene(st)
 			root.add_child(fig)
+			Scene3D.dress_all(fig)
 			fig.position = Vector3((c - (COLS - 1) * 0.5) * step.x, 0, (r - (names.size() - 1) * 0.5) * step.y)
 			fig.rotation_degrees.y = yaw
 			var ap: AnimationPlayer = fig.find_children("*", "AnimationPlayer", true, false)[0]

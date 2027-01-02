@@ -473,14 +473,36 @@ def lathe(name, profile, col, folds=0, depth=0.0, segs=24, lean=(0.0, 0.0)):
 
 # ---------------------------------------------------------------- Kopfteile
 
+# Wer ein offenes Gesicht hat: Augen, Brauen, Nase (It. 110).
+FACES = {"helm_conical", "cap", "beard", "halo", "fanged", "tusked", "small", "rotten"}
+
+
+def face(r, x, y, z, skin_col, kind):
+    out = []
+    glow = {"fanged": "#c83a2a", "tusked": "#e8d050"}.get(kind, "#f2efe6")
+    for sx in (-1, 1):
+        if not (kind == "rotten" and sx > 0):      # das rechte haengt heraus
+            out.append(ball(r * 0.17, (x + sx * r * 0.36, y - r * 0.86, z + r * 0.10), glow, subdiv=1))
+            out.append(ball(r * 0.09, (x + sx * r * 0.36, y - r * 1.00, z + r * 0.10), "#1a1612", subdiv=1))
+        out.append(slab((r * 0.20, r * 0.10, r * 0.05), (x + sx * r * 0.37, y - r * 0.93, z + r * 0.33),
+                        "#4a3320" if kind != "fanged" else "#1c1820"))
+    out.append(cone(r * 0.17, r * 0.07, r * 0.42, (x, y - r * 1.0, z - r * 0.08), skin_col,
+                    rot=(math.radians(-14), 0, 0), verts=8))
+    return out
+
+
 def helm(kind, P, pts, mats):
     H = P.H
     x, y, z = pts["head"]
     r = P.head_r
     out = []
+    if kind in FACES:
+        out += face(r, x, y, z, mats["skin"], kind)
     if kind == "helm_conical":
-        out.append(cone(r * 1.12, r * 0.15, r * 1.3, (x, y, z + r * 0.55),
-                        STEEL, verts=16))
+        # Zweistufig: als ein einziger Kegel war er auf halber Hoehe schmaler
+        # als der Schaedel, und der sah oben heraus.
+        out.append(cone(r * 1.12, r * 1.00, r * 0.5, (x, y, z + r * 0.35), STEEL, verts=16))
+        out.append(cone(r * 1.00, r * 0.10, r * 0.95, (x, y, z + r * 1.07), STEEL, verts=16))
         out.append(cone(r * 1.18, r * 1.18, r * 0.18, (x, y, z + r * 0.05),
                         STEEL_DARK, verts=16))
         out.append(slab((r * 0.07, r * 0.07, r * 0.35), (x, y - r * 1.0, z - r * 0.1),
@@ -502,8 +524,8 @@ def helm(kind, P, pts, mats):
                                      (x + sx * r * 1.9, y - r * 0.2, z + r * 1.9)],
                             [r * 0.22, r * 0.14, r * 0.04], "#d9d0b6"))
     elif kind == "cap":
-        out.append(ball(r * 1.08, (x, y + r * 0.05, z + r * 0.25), LEATHER,
-                        squash=(1, 1, 0.7)))
+        out.append(ball(r * 1.10, (x, y + r * 0.08, z + r * 0.42), LEATHER,
+                        squash=(1, 1, 0.66)))
         out.append(lump((x - r * 0.4, y + r * 0.4, z + r * 0.9), r * 0.35,
                         mats.get("plume", GOLD), squash=0.5, seed=5))
     elif kind in ("hood", "cowl"):
@@ -526,8 +548,9 @@ def helm(kind, P, pts, mats):
     elif kind == "beard":
         out.append(lump((x, y - r * 0.55, z - r * 0.55), r * 0.85, "#8a5a32",
                         squash=1.2, seed=2))
-        out.append(cone(r * 1.1, r * 0.4, r * 1.0, (x, y, z + r * 0.55), STEEL,
-                        verts=16))
+        out.append(cone(r * 1.14, r * 1.02, r * 0.5, (x, y, z + r * 0.42), STEEL, verts=16))
+        out.append(cone(r * 1.02, r * 0.35, r * 0.65, (x, y, z + r * 0.99), STEEL, verts=16))
+        out.append(cone(r * 1.22, r * 1.22, r * 0.14, (x, y, z + r * 0.22), GOLD, verts=16))
     elif kind == "tusked":
         for sx in (-1, 1):
             out.append(cone(r * 0.13, r * 0.02, r * 0.6,
@@ -542,7 +565,7 @@ def helm(kind, P, pts, mats):
                             mats["skin"], rot=(0, math.radians(sx * 75), 0), verts=6))
     elif kind == "fanged":
         out.append(ball(r * 1.02, (x, y + r * 0.1, z + r * 0.35), "#1c1820",
-                        squash=(1, 1, 0.55)))
+                        squash=(1.02, 1.02, 0.74)))
     elif kind in ("skull", "skull_glow"):
         # Knochenschaedel: Augenhoehlen dunkel (oder gluehend).
         eye = "#7dffb0" if kind == "skull_glow" else "#1a1814"

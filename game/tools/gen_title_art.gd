@@ -14,6 +14,7 @@ extends SceneTree
 
 const City := preload("res://scripts/ui/CityView3D.gd")
 const CREATURES := "res://assets/models/creatures.glb"
+const Scene3D := preload("res://scripts/ui/Scene3D.gd")
 const FACS := ["waldvolk", "menschen", "totenreich", "orks"]
 
 # Wer vor der Burg steht: [Modell, x, z, Drehung in Grad, Groesse, y]
@@ -87,6 +88,7 @@ func _title() -> void:
 			(c as DirectionalLight3D).light_color = Color(1.0, 0.80, 0.55)
 			(c as DirectionalLight3D).light_energy = 1.35
 	var src: Node = (load(CREATURES) as PackedScene).instantiate()
+	Scene3D.dress_all(src)
 	for a in ARMY:
 		var m := MeshInstance3D.new()
 		m.mesh = (src.get_node(String(a[0])) as MeshInstance3D).mesh

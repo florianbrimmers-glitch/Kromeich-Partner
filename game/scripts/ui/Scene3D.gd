@@ -102,6 +102,10 @@ func make_actor(uid: String, size: float) -> Dictionary:
 			if mat == null:
 				continue
 			var c: Color = mat.albedo_color
+			if String(mat.resource_name).begins_with("cloth_5b3a8a"):
+				cloth.append(i)
+			if dress(mat):
+				continue
 			if absf(c.r - CLOTH.r) + absf(c.g - CLOTH.g) + absf(c.b - CLOTH.b) < 0.06:
 				cloth.append(i)
 			mat.albedo_color = _shaded(c)
@@ -109,6 +113,91 @@ func make_actor(uid: String, size: float) -> Dictionary:
 	var rig: Node3D = node.find_child("rig", true, false)
 	return {"node": node, "rig": rig, "player": player, "type": uid, "clip": "",
 		"act": "", "yaw": rig.rotation.y, "turn": rig.rotation.y, "face": 0.0}
+
+
+# --- Gemalte Oberflaechen (It. 110) ----------------------------------------
+#
+# Bis It. 109 hatte jede Flaeche EINE Farbe - eine Ruestung sah aus wie Gips,
+# neben einem gemalten Boden fiel das auf. Jetzt heisst das Material im glb
+# "<art>_<farbe>" (tools/surfaces.py), und hier kommt das Bilderpaar dazu:
+# Helligkeit (mal Farbe) und Relief, erzeugt von tools/gen_surfaces.py. Die
+# glb-Dateien tragen nur UVs, die Bilder liegen EINMAL vor.
+#
+# art: [Bild, Wiederholungen je Einheit, Relief, Rauheit, Aufhellung]
+# Die Aufhellung gleicht die mittlere Dunkelheit des Bildes aus: 0.92 (Bauten
+# und Natur 0.72) durch das LINEARE Mittel, das gen_surfaces.py ausgibt. Mit
+# dem Mittel der Bildwerte gerechnet wurden Schimmel und Engel grau.
+const SURFACES := {
+	"plate": ["plate", 2.6, 1.0, 0.38, 1.46],
+	"steel": ["steel", 2.6, 0.6, 0.30, 1.33],
+	"chain": ["chain", 3.4, 1.0, 0.50, 2.37],
+	"gold": ["gold", 3.0, 0.8, 0.35, 1.40],
+	"cloth": ["cloth", 2.2, 1.0, 0.95, 1.86],
+	"leather": ["leather", 2.6, 0.9, 0.75, 1.35],
+	"skin": ["skin", 2.0, 0.6, 0.70, 1.09],
+	"hide": ["hide", 2.2, 1.0, 0.80, 1.56],
+	"fur": ["fur", 2.4, 1.0, 0.95, 2.47],
+	"scales": ["scales", 2.4, 1.0, 0.45, 2.08],
+	"feather": ["feather", 1.0, 0.8, 0.85, 1.93],
+	"feather_soft": ["scales", 3.6, 0.55, 0.90, 2.08],
+	"bone": ["bone", 2.4, 0.9, 0.75, 1.11],
+	"wood": ["wood", 3.0, 0.9, 0.85, 1.68],
+	"bark": ["bark", 1.5, 1.2, 0.95, 1.17],
+	"leaf": ["leaf", 2.0, 1.2, 0.90, 2.24],
+	"rock": ["rock", 1.8, 1.1, 0.95, 1.27],
+	# Starre Modelle: Bauten und Natur.
+	"masonry": ["masonry", 1.9, 1.0, 0.95, 1.44],
+	"stone": ["rock", 2.6, 0.9, 0.95, 1.27],
+	"shingle": ["shingle", 1.9, 1.0, 0.85, 1.07],
+	"plaster": ["plaster", 1.3, 0.8, 0.95, 1.00],
+	"planks": ["planks", 2.2, 1.0, 0.90, 1.36],
+	"thatch": ["fur", 1.6, 1.0, 1.00, 1.94],
+	"foliage": ["leaf", 0.9, 1.2, 0.95, 1.75],
+}
+const SKIN_TEX := "res://assets/textures/skin/%s_%s.png"
+
+
+static func art_of(mat: Material) -> String:
+	var n: String = mat.resource_name.get_slice(".", 0)
+	var cut: int = n.rfind("_")
+	var art: String = n.left(cut) if cut > 0 else ""
+	return art if SURFACES.has(art) or art == "plain" else ""
+
+
+# true = das Material hat eine Art und ist fertig.
+static func dress(mat: StandardMaterial3D) -> bool:
+	var art: String = art_of(mat)
+	if art == "":
+		return false
+	# Die Eckenschatten stecken in der Punktfarbe.
+	mat.vertex_color_use_as_albedo = true
+	if art == "plain" or mat.albedo_texture != null:
+		return true
+	var s: Array = SURFACES[art]
+	mat.albedo_texture = load(SKIN_TEX % [s[0], "a"])
+	mat.normal_enabled = true
+	mat.normal_texture = load(SKIN_TEX % [s[0], "n"])
+	mat.normal_scale = float(s[2])
+	mat.uv1_scale = Vector3.ONE * float(s[1])
+	mat.roughness = float(s[3])
+	mat.metallic_specular = 0.65 if art in ["plate", "steel", "chain", "gold", "scales"] else 0.35
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	mat.albedo_color = lift(mat.albedo_color, float(s[4]))
+	return true
+
+
+# Fuer Werkzeuge, die ein glb selbst laden (Truppenbilder, Titelbild).
+static func dress_all(root: Node) -> void:
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		var m: Mesh = (mi as MeshInstance3D).mesh
+		for i in range(m.get_surface_count()):
+			if m.surface_get_material(i) is StandardMaterial3D:
+				dress(m.surface_get_material(i) as StandardMaterial3D)
+
+
+static func lift(c: Color, by: float) -> Color:
+	var l: Color = c.srgb_to_linear() * by
+	return Color(l.r, l.g, l.b, 1.0).linear_to_srgb()
 
 
 static func _shaded(c: Color) -> Color:
@@ -124,7 +213,7 @@ static func dye(actor: Dictionary, col: Color) -> void:
 		for i in (mi as MeshInstance3D).mesh.get_meta("cloth", []):
 			if not _cloth_mats.has(col):
 				var mat: StandardMaterial3D = (mi as MeshInstance3D).mesh.surface_get_material(i).duplicate()
-				mat.albedo_color = _shaded(col)
+				mat.albedo_color = lift(col, float(SURFACES["cloth"][4]))
 				_cloth_mats[col] = mat
 			(mi as MeshInstance3D).set_surface_override_material(i, _cloth_mats[col])
 
@@ -242,7 +331,7 @@ func _apply_surface(name: String, m: Mesh) -> void:
 	var tex: Texture2D = surface_texture()
 	for i in range(m.get_surface_count()):
 		var mat := m.surface_get_material(i) as StandardMaterial3D
-		if mat == null:
+		if mat == null or dress(mat):
 			continue
 		# NICHT AUF TEXTURIERTE MATERIALIEN. `uv1_triplanar` und `uv1_scale`
 		# gelten fuer die GANZE UV1-Abbildung, also auch fuer die Farbtextur:

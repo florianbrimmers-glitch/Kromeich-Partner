@@ -239,7 +239,8 @@ def export(path):
     # Y-up: Godot rechnet mit Y nach oben, Blender mit Z. Der Exporter
     # dreht das, wenn man ihn laesst - sonst liegt die ganze Welt flach.
     bpy.ops.export_scene.gltf(filepath=path, export_format="GLB",
-                              export_yup=True, export_apply=True)
+                              export_yup=True, export_apply=True,
+                              export_vertex_color="ACTIVE")
     names = sorted(o.name for o in bpy.data.objects)
     tris = sum(len(o.data.polygons) for o in bpy.data.objects
                if o.type == "MESH")

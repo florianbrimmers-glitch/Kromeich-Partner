@@ -11,6 +11,7 @@ extends SceneTree
 # BRAUCHT EINEN GRAFIKKONTEXT (kein --headless).
 
 const CREATURES := "res://assets/models/creatures.glb"
+const Scene3D := preload("res://scripts/ui/Scene3D.gd")
 const PX := 256
 # Hintergrund je Volk: [Mitte, Rand]
 const BACK := [
@@ -84,6 +85,7 @@ func _init() -> void:
 	root.add_child(back)
 
 	var src: Node = (load(CREATURES) as PackedScene).instantiate()
+	Scene3D.dress_all(src)
 	for uid in UnitType.all_ids():
 		var node: MeshInstance3D = src.get_node_or_null(String(uid)) as MeshInstance3D
 		if node == null:

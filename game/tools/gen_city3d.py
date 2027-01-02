@@ -36,11 +36,15 @@ import bpy
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blender_kit as bk  # noqa: E402
 import gen_city_buildings as cb  # noqa: E402
+import surfaces  # noqa: E402
+import city_buildings3d as cb3  # noqa: E402
 
 box = bk.box
 cone = bk.cone
 ball = bk.ball
-merge = bk.merge
+merge = surfaces.merge_static
+for _pal in cb3.STYLE.values():
+    surfaces.add_palette(_pal)
 rad = bk.rad
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -68,7 +72,6 @@ def u(px):
 def build_one(bid, fac):
     """Ein Gebaeude im Heroes-4-Stil (It. 76): Bauplan aus
     city_buildings3d.py, Stil der Fraktion, Breite aus dem 2D-Rezept."""
-    import city_buildings3d as cb3
     r = cb.RECIPES[bid]
     w = u(r["w"])
     parts = cb3.BUILD[bid](cb3.STYLE[fac], w)
@@ -331,6 +334,7 @@ def main():
         out = sys.argv[sys.argv.index("--") + 1]
     except (ValueError, IndexError):
         out = "city.glb"
+    surfaces.report()
     bk.export(out)
 
 
