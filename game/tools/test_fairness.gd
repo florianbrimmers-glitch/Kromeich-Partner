@@ -11,9 +11,10 @@ extends SceneTree
 const MapLink := preload("res://scripts/core/MapLink.gd")
 const Move := preload("res://scripts/core/Movement.gd")
 
+const AiPlan := preload("res://scripts/core/AiPlan.gd")
 var _fails: int = 0
 var _done: Array = []
-const EXPECTED := ["_test_keys", "_test_blocking", "_test_ways", "_test_link_rule", "_test_maps", "_test_old_save", "_test_full_day",
+const EXPECTED := ["_test_levels", "_test_keys", "_test_blocking", "_test_ways", "_test_link_rule", "_test_maps", "_test_old_save", "_test_full_day",
 	"_test_guards", "_test_far_building", "_test_truce", "_test_end_panel"]
 
 
@@ -30,6 +31,7 @@ func _init() -> void:
 	await _test_blocking()
 	await _test_ways()
 	await _test_keys()
+	await _test_levels()
 	for t in EXPECTED:
 		_check(_done.has(t), "%s lief bis zum Ende" % t)
 	print("== FERTIG: %d Fehler ==" % _fails)
@@ -186,7 +188,7 @@ func _test_guards() -> void:
 	eh.wallet.set_amount("ore", 0)
 	wm._ai_spend(0)
 	var worth: int = wm._threat_gold(c["garrison_army"])
-	var want: int = wm._threat_gold(eh.army) * int(wm.AI_GUARD_PCT) / 100
+	var want: int = wm._threat_gold(eh.army) * int(wm._ai_level("guard")) / 100
 	_check(worth >= want and worth <= want + 200, "Held unterwegs: Stadtwache gekauft (%d, Ziel %d)" % [worth, want])
 	_check(int(eh.gold) == 5000 - worth, "zum vollen Preis (%d Gold uebrig)" % int(eh.gold))
 	_check(int(c["pools"][uid]) == 30 - int(c["garrison_army"][uid]), "aus dem Vorrat der Stadt")
@@ -395,3 +397,56 @@ func _test_keys() -> void:
 	wm.queue_free()
 	await process_frame
 	_done.append("_test_keys")
+
+
+# Schwierigkeit (It. 116): anderes Verhalten, aber kein geschenktes Gold.
+func _test_levels() -> void:
+	var power: Array = []
+	for lv in range(3):
+		var wm = await _field(20)
+		wm._difficulty = lv
+		var e: Dictionary = wm._enemies[0]
+		var eh = e["hero"]
+		# Wie in der zweiten Partie mit Protokoll: sechs Arten, darunter
+		# schwache, volle Kasse, die Stadt voller besserer Truppen.
+		eh.army = {"elf_dwarf": 7, "men_archer": 22, "men_griffin": 16,
+			"men_crusader": 10, "ork_goblin": 5, "ork_wolfrider": 4}
+		eh.gold = 30000
+		var city: Dictionary = {"pos": eh.position, "faction": 2, "owner": int(e["owner_id"]),
+			"buildings": ["kaserne", "schmiede", "reiterei", "markt", "spaeher", "gilde", "mauer",
+				"zitadelle", "kapelle"],
+			"pools": {"nec_wight": 23, "nec_vampire": 12}, "garrison_army": {}}
+		wm._cities = wm._cities.filter(func(c): return int(c["owner"]) != int(e["owner_id"]))
+		wm._cities.append(city)
+		# Rohstoffe zuerst verkaufen, damit nur noch Gold zaehlt.
+		wm._ai_trade(int(e["owner_id"]), eh.wallet, wm.AI_KEEP_RAW)
+		var purse: int = int(eh.gold)
+		var all := func() -> int:
+			# Preise, nicht Kampfkraft: die rechnet Regeneration hinzu.
+			var sum: int = 0
+			for a in [eh.army, city["garrison_army"]]:
+				for uid in a.keys():
+					sum += UnitType.cost_of(String(uid)) * int(a[uid])
+			return sum
+		var had: int = all.call()
+		wm._ai_spend(0)
+		power.append(wm._threat_gold(eh.army))
+		_check(eh.army.size() <= Hero.MAX_ARMY_SLOTS, "Stufe %d: hoechstens sechs Arten" % lv)
+		_check(all.call() - had == purse - int(eh.gold),
+			"Stufe %d: jede Truppe ist bezahlt (Zuwachs %d, ausgegeben %d)" % [
+				lv, all.call() - had, purse - int(eh.gold)])
+		var state: Dictionary = JSON.parse_string(JSON.stringify(wm._capture_state()))
+		wm._difficulty = 0
+		wm._restore_state(state)
+		_check(wm._difficulty == lv, "Stufe %d steht im Spielstand" % lv)
+		state.erase("difficulty")
+		wm._restore_state(state)
+		_check(wm._difficulty == 0, "ein alter Spielstand bleibt auf Leicht")
+		wm.queue_free()
+		await process_frame
+	# Auf Schwer ist in Woche 2 noch Ruhe zwischen den Gegnern.
+	_check(int(AiPlan.level(2)["truce"]) > int(AiPlan.level(1)["truce"])
+		and int(AiPlan.level(0)["truce"]) == int(AiPlan.level(1)["truce"]),
+		"nur auf Schwer schonen sie einander laenger")
+	_check(power[1] > power[0] * 3 / 2, "Normal macht aus Gold ein Heer (%s)" % str(power))
+	_done.append("_test_levels")

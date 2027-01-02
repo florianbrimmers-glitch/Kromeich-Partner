@@ -29,6 +29,7 @@ var _done: Array = []
 
 func _init() -> void:
 	await _test_menu()
+	await _test_levels()
 	_test_manual_numbers()
 	await _test_help_panel()
 	await _test_worldmap_help()
@@ -91,6 +92,49 @@ func _test_menu() -> void:
 	mc.queue_free()
 	await process_frame
 	_done.append("_test_menu")
+
+
+# Schwierigkeit waehlen (It. 116).
+func _test_levels() -> void:
+	print("")
+	print("== Schwierigkeit ==")
+	var mc = (load("res://scenes/Main.tscn") as PackedScene).instantiate()
+	root.add_child(mc)
+	await process_frame
+	var had: bool = FileAccess.file_exists(mc.SETTINGS)
+	var before: int = 0
+	mc._on_worldmap_pressed()
+	before = mc._difficulty
+	await process_frame
+	await process_frame
+	var names: Array = mc._level_buttons.map(func(b): return b.text)
+	_check(names == ["Leicht", "Normal", "Schwer"], "drei Stufen zur Wahl (%s)" % str(names))
+	(mc._level_buttons[2] as Button).pressed.emit()
+	_check(int(mc.new_game_order(1, 0, false)["difficulty"]) == 2, "die Wahl geht in die neue Partie")
+	_check(mc._level_text.text.length() > 10, "und ist erklaert")
+	var gold: Array = mc._level_buttons.filter(
+		func(b): return b.theme_type_variation == "GoldButton")
+	_check(gold == [mc._level_buttons[2]], "genau die gewaehlte ist hervorgehoben")
+	# Alles passt noch in das Fenster.
+	var box: Control = mc._new_game_panel.get_child(0)
+	_check(box.get_combined_minimum_size().y <= mc._new_game_panel.size.y - 80,
+		"der Dialog laeuft nicht ueber (%d von %d)" % [
+			int(box.get_combined_minimum_size().y), int(mc._new_game_panel.size.y) - 80])
+	_check(mc._new_game_panel.size.y <= DEVICE_H, "und passt auf den Schirm")
+	mc.queue_free()
+	await process_frame
+	# Das Geraet merkt sich die Wahl.
+	mc = (load("res://scenes/Main.tscn") as PackedScene).instantiate()
+	root.add_child(mc)
+	await process_frame
+	mc._on_worldmap_pressed()
+	_check(mc._difficulty == 2, "beim naechsten Mal ist sie vorgewaehlt")
+	mc._choose_level(before)
+	if not had:
+		DirAccess.remove_absolute(mc.SETTINGS)
+	mc.queue_free()
+	await process_frame
+	_done.append("_test_levels")
 
 
 func _test_manual_numbers() -> void:

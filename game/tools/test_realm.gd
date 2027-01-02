@@ -199,7 +199,7 @@ func _test_rivals() -> void:
 	near["garrison_army"] = {}
 	wm._turn_number = 3
 	_check(not _takes(wm, ah, near, home, a), "in der ersten Woche lassen sie einander in Ruhe")
-	wm._turn_number = wm.AI_RIVAL_TRUCE_DAYS
+	wm._turn_number = wm._ai_level("truce")
 	_check(_takes(wm, ah, near, home, a), "danach nimmt der eine dem anderen eine Stadt ab")
 	_check(wm._turn_rumor != "", "und der Spieler hoert davon")
 	near["owner"] = int(b["owner_id"])

@@ -14,6 +14,7 @@ extends Control
 
 const SaveLib := preload("res://scripts/core/SaveManager.gd")
 const GLog := preload("res://scripts/core/GameLog.gd")
+const AiPlan := preload("res://scripts/core/AiPlan.gd")
 const Manual := preload("res://scripts/core/Manual.gd")
 const ManualPanel := preload("res://scripts/ui/ManualPanel.gd")
 # NUR fuer die Zahlen der Anleitung: sie muessen aus den Konstanten
@@ -42,6 +43,12 @@ const SUBTITLE := "Vier Fraktionen, eine Landkarte, ein Heer"
 
 var _new_game_panel: Panel
 var _seed_edit: LineEdit
+# Schwierigkeit (It. 116): Stelle in AiPlan.LEVELS. Die letzte Wahl merkt
+# sich das Geraet.
+const SETTINGS := "user://einstellungen.cfg"
+var _difficulty: int = 0
+var _level_buttons: Array = []
+var _level_text: Label
 var _help_panel: Panel
 
 func _ready() -> void:
@@ -122,9 +129,9 @@ func _build_new_game_panel() -> void:
 	panel.anchor_right = 0.5
 	panel.anchor_bottom = 0.5
 	panel.offset_left = -420
-	panel.offset_top = -700
+	panel.offset_top = -820
 	panel.offset_right = 420
-	panel.offset_bottom = 700
+	panel.offset_bottom = 820
 	add_child(panel)
 	_new_game_panel = panel
 
@@ -144,6 +151,9 @@ func _build_new_game_panel() -> void:
 	title.theme_type_variation = "TitleLabel"
 	title.add_theme_font_size_override("font_size", 44)
 	vb.add_child(title)
+
+	# UEBER den Voelkern: ein Tipp auf ein Volk startet sofort.
+	_build_level_row(vb)
 
 	var flabel := Label.new()
 	flabel.text = "Fraktion wählen:"
@@ -187,6 +197,48 @@ func _build_new_game_panel() -> void:
 	vb.add_child(close_btn)
 
 
+func _build_level_row(vb: VBoxContainer) -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS) == OK:
+		_difficulty = clampi(int(cfg.get_value("spiel", "schwierigkeit", 0)),
+			0, AiPlan.LEVELS.size() - 1)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	vb.add_child(row)
+	_level_buttons = []
+	for i in range(AiPlan.LEVELS.size()):
+		var b := Button.new()
+		b.text = String(AiPlan.level(i)["name"])
+		b.custom_minimum_size = Vector2(0, 100)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_size_override("font_size", 34)
+		b.pressed.connect(_choose_level.bind(i))
+		row.add_child(b)
+		_level_buttons.append(b)
+	_level_text = Label.new()
+	_level_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_level_text.custom_minimum_size = Vector2(0, 80)
+	_level_text.add_theme_font_size_override("font_size", 28)
+	vb.add_child(_level_text)
+	_show_level()
+
+
+func _choose_level(i: int) -> void:
+	_difficulty = i
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS)
+	cfg.set_value("spiel", "schwierigkeit", i)
+	cfg.save(SETTINGS)
+	_show_level()
+
+
+func _show_level() -> void:
+	for i in range(_level_buttons.size()):
+		(_level_buttons[i] as Button).theme_type_variation = \
+			"GoldButton" if i == _difficulty else ""
+	_level_text.text = String(AiPlan.level(_difficulty)["text"])
+
+
 # Die Stadt des Volks im Rahmen des Knopfs (tools/gen_title_art.gd). Hinter
 # der Schrift (show_behind_parent) und ohne den Tipp zu schlucken.
 func _town_picture(btn: Button, fac: String) -> void:
@@ -223,6 +275,11 @@ func _town_picture(btn: Button, fac: String) -> void:
 	btn.add_child(lbl)
 
 
+func new_game_order(seed_val: int, fid: int, random: bool) -> Dictionary:
+	return {"seed": seed_val, "faction": fid, "random": random,
+		"difficulty": _difficulty}
+
+
 func _on_faction_chosen(fid: int) -> void:
 	var seed_val: int = 0
 	var txt: String = _seed_edit.text.strip_edges() if _seed_edit != null else ""
@@ -235,6 +292,6 @@ func _on_faction_chosen(fid: int) -> void:
 			seed_val = 42
 	var sm := get_node_or_null(^"/root/SaveManager")
 	if sm != null:
-		sm.pending_new_game = {"seed": seed_val, "faction": fid, "random": not txt.is_valid_int()}
+		sm.pending_new_game = new_game_order(seed_val, fid, not txt.is_valid_int())
 	get_tree().change_scene_to_file.call_deferred("res://scenes/WorldMap.tscn")
 

@@ -34,6 +34,38 @@ const SKILLS := ["offense", "armorer", "logistics", "archery", "leadership",
 	"scouting"]
 
 
+# Schwierigkeit (It. 116). KEIN Extra-Gold auf keiner Stufe - nur, wie gut die
+# Gegner mit dem umgehen, was sie haben.
+#   spends  nutzt sein Gold: tauscht schwache Truppen gegen starke, kauft ohne
+#           Obergrenze je Besuch, stockt die Stadtwachen auf und holt deren
+#           Ueberschuss ab. Ohne das sass ein Gegner am Ende einer echten
+#           Partie auf 32.166 Gold.
+#   truce   so viele Tage lassen die Gegner einander in Ruhe. Der Hebel, der
+#           frueh wirkt: mit 14 statt 7 sind sie an Tag 14 zusammen doppelt so
+#           stark (gemessen, 16 Karten).
+#   hunt    Vorsprung in Prozent, ab dem er Helden des Spielers jagt
+#   raid    dasselbe fuer bewachte Staedte des Spielers
+#   eager   was ihm Ziele des Spielers zusaetzlich wert sind (wie PULL)
+#   guard   Stadtwache in Prozent vom Heer seines Helden
+# Leicht ist das Verhalten bis It. 115, damit alte Partien bleiben, was sie
+# waren.
+const LEVELS := [
+	{"name": "Leicht", "spends": false, "truce": 7, "hunt": 50, "raid": 30,
+		"eager": 0, "guard": 25,
+		"text": "Die Gegner lassen viel Gold liegen."},
+	{"name": "Normal", "spends": true, "truce": 7, "hunt": 50, "raid": 30,
+		"eager": 0, "guard": 25,
+		"text": "Die Gegner nutzen ihr Gold: größere Heere, stärkere Stadtwachen."},
+	{"name": "Schwer", "spends": true, "truce": 14, "hunt": 30, "raid": 15,
+		"eager": 20, "guard": 25,
+		"text": "Wie Normal. Dazu schonen sie einander zwei Wochen und greifen dich eher an."},
+]
+
+
+static func level(i: int) -> Dictionary:
+	return LEVELS[clampi(i, 0, LEVELS.size() - 1)] as Dictionary
+
+
 static func pull(kind: String) -> int:
 	return int(PULL.get(kind, 0))
 

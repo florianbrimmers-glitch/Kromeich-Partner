@@ -401,20 +401,19 @@ const AI_HUNT_SAFETY_PCT := 10
 #   noch Spieler-Staedte an - Zeit zum Aufbauen wie in Heroes.
 #   Wer selbst angreift, beendet sie fuer den Angegriffenen (It. 98): sonst
 #   ueberrannte man Gegner, die eine Woche lang nicht zurueckschlagen durften.
-# AI_PLAYER_HUNT_PCT: Vorsprung, den die KI fuer die Jagd auf den
+# "hunt" in AiPlan.LEVELS: Vorsprung, den die KI fuer die Jagd auf den
 #   SPIELER braucht (gegen andere KIs bleibt es AI_HUNT_SAFETY_PCT).
-# AI_PLAYER_RAID_PCT: dasselbe fuer bewachte Spieler-Staedte.
+# "raid": dasselbe fuer bewachte Spieler-Staedte.
 const AI_GRACE_DAYS := 7
-const AI_PLAYER_HUNT_PCT := 50
-const AI_PLAYER_RAID_PCT := 30
 # Nachschub (It. 94): ab diesem Goldwert kaufbarer Truppen lohnt der KI ein
 # Heimweg.
 const AI_RESUPPLY_GOLD := 1000
+# Ab so viel Gold gilt er als reich (It. 116).
+const AI_RICH := 5000
 # So nah an der eigenen Stadt wird vor einem Gegner gewarnt (ein Tagesmarsch).
 const CITY_ALARM_RADIUS := 10
 # Stadtwache der KI (It. 96): je Stadt so viel Prozent vom Goldwert ihres
 # Helden. Sie kauft sie wie der Spieler aus der Ferne in die Garnison.
-const AI_GUARD_PCT := 25
 # --- Kluegere Gegner (It. 114) ---
 # Aus der ersten Partie mit Protokoll: 13 gefallene Helden, der letzte mit zwei
 # Skeletten. Ein neuer kostete alles Gold, lief sofort los, und solange keiner
@@ -432,10 +431,9 @@ const AI_MUSTER_PCT := 60
 const AI_MUSTER_MIN := 1500
 const AI_MUSTER_DAYS := 7
 const AI_FEAR_PCT := 30
-# So lange lassen die Gegner einander in Ruhe. Ganz ohne Frist rieben sie
-# sich in Woche 1 gegenseitig auf; mit 21 Tagen (It. 96) sah man sie nie
-# kaempfen. Jetzt eine Woche, wie die Schonfrist des Spielers (It. 99).
-const AI_RIVAL_TRUCE_DAYS := 7
+# Wie lange die Gegner einander in Ruhe lassen, steht in AiPlan.LEVELS
+# ("truce"). Ganz ohne Frist rieben sie sich in Woche 1 gegenseitig auf; mit
+# 21 Tagen (It. 96) sah man sie nie kaempfen.
 # Bis dahin nimmt kein Gegner einem anderen die LETZTE Stadt: sie schwaechen
 # sich, aber keiner scheidet aus, bevor der Spieler ihm begegnet ist.
 const AI_RIVAL_SPARE_DAYS := 21
@@ -678,6 +676,12 @@ var _objects: Array = []
 # hat (alte Spielstaende ohne Riegel laden ohne), und die reservierten
 # Pass-Felder, auf die nichts Zufaelliges gestellt wird.
 var _keys: Array = []
+# Schwierigkeit dieser Partie (It. 116), Stelle in AiPlan.LEVELS.
+var _difficulty: int = 0:
+	set(v):
+		_difficulty = v
+		_level = AiPlan.level(v)
+var _level: Dictionary = AiPlan.level(0)
 var _ridges_enabled: bool = true
 var _pass_tiles: Dictionary = {}
 # Felder der Gebirgsriegel ohne die Paesse - bleiben immer zu (It. 96).
@@ -819,6 +823,7 @@ func _ready() -> void:
 	if sm != null and not (sm.pending_new_game as Dictionary).is_empty():
 		var ng: Dictionary = sm.pending_new_game
 		sm.pending_new_game = {}
+		_difficulty = int(ng.get("difficulty", 0))
 		_start(int(ng.get("seed", _seed)), int(ng.get("faction", -1)))
 		# Gemessen: auf einer von 600 Karten schliessen Staedte einander ein.
 		# Eine zufaellige Partie nimmt dann einfach die naechste.
@@ -5459,7 +5464,7 @@ func _show_victory_panel() -> void:
 		_victory_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.25))
 	var vb := _victory_panel.get_node_or_null("VB") as VBoxContainer
 	if vb != null:
-		(vb.get_node("Sub") as Label).text = "Alle Gegner besiegt"
+		(vb.get_node("Sub") as Label).text = "Alle Gegner besiegt - %s" % AiPlan.level(_difficulty)["name"]
 		var stats := vb.get_node_or_null("Stats") as Label
 		if stats != null:
 			var best: int = _active_hero
@@ -7893,7 +7898,7 @@ func _ai_take_garrison(eh: Hero, city: Dictionary) -> void:
 	var gar: Dictionary = city.get("garrison_army", {}) as Dictionary
 	var ids: Array = gar.keys()
 	ids.sort_custom(func(a, b) -> bool: return UnitType.cost_of(String(a)) > UnitType.cost_of(String(b)))
-	var keep: int = _threat_gold(gar) * AI_GUARD_PCT / 100
+	var keep: int = _threat_gold(gar) * _ai_level("guard") / 100
 	for uid in ids:
 		var u: String = String(uid)
 		var spare: int = (_threat_gold(gar) - keep) / maxi(1, UnitType.cost_of(u))
@@ -7933,7 +7938,7 @@ func _ai_danger(idx: int, mine: int) -> Dictionary:
 	var foes: Array = []
 	for h in _heroes:
 		foes.append([h, _hero_power(h as Hero, OWNER_HERO), _keys])
-	if _turn_number >= AI_RIVAL_TRUCE_DAYS:
+	if _turn_number >= _ai_level("truce"):
 		for oi in range(_enemies.size()):
 			if oi != idx and _enemies[oi]["hero"] != null:
 				foes.append([_enemies[oi]["hero"], _hero_power(_enemies[oi]["hero"] as Hero,
@@ -7955,6 +7960,61 @@ func _ai_danger(idx: int, mine: int) -> Dictionary:
 # Ausgaben einer KI. Gebaut wird aus der Ferne, wie beim Spieler (It. 96) -
 # Truppen bekommt der HELD aber nur, wenn er in einer eigenen Stadt steht;
 # ist er unterwegs, gehen sie in die Stadtwachen.
+func _ai_level(key: String) -> int:
+	return int(_level[key])
+
+
+# Sechs Truppenarten sind das Hoechste. Ist das Heer voll und bietet die Stadt
+# Besseres, geht die schwaechste in die Stadtwache (It. 116).
+func _ai_make_room(eh: Hero, city: Dictionary) -> bool:
+	var weak: String = _ai_weakest(eh)
+	if eh.army.size() < Hero.MAX_ARMY_SLOTS or weak == "" \
+			or _ai_best_offer(city, eh) * 2 <= UnitType.cost_of(weak) * eh.count_of(weak) * 3:
+		return false
+	var gar: Dictionary = city.get("garrison_army", {}) as Dictionary
+	Garrison.transfer(eh.army, gar, weak, eh.count_of(weak), 0)
+	city["garrison_army"] = gar
+	return true
+
+
+# Was die Stadtwache ueber ihr Soll hinaus hat, nimmt der Held mit - sonst
+# staut sich das Gold statt im Beutel in den Mauern. Nur Arten, die er schon
+# fuehrt.
+func _ai_collect(eh: Hero, city: Dictionary) -> void:
+	var gar: Dictionary = city.get("garrison_army", {}) as Dictionary
+	var spare: int = _threat_gold(gar) - _threat_gold(eh.army) * _ai_level("guard") / 100
+	for uid in gar.keys():
+		var u: String = String(uid)
+		var n: int = mini(int(gar[uid]), spare / maxi(1, UnitType.cost_of(u)))
+		if n > 0 and eh.army.has(u):
+			spare -= UnitType.cost_of(u) * Garrison.transfer(gar, eh.army, u, n, 0)
+	city["garrison_army"] = gar
+
+
+func _ai_weakest(eh: Hero) -> String:
+	var out: String = ""
+	var least: int = 1 << 30
+	for uid in eh.army.keys():
+		var worth: int = UnitType.cost_of(String(uid)) * int(eh.army[uid])
+		if worth < least:
+			least = worth
+			out = String(uid)
+	return out
+
+
+# Goldwert der besten Truppe hier, die er noch nicht hat und bezahlen kann.
+func _ai_best_offer(city: Dictionary, eh: Hero) -> int:
+	var best: int = 0
+	var pools: Dictionary = city.get("pools", {}) as Dictionary
+	for uid in pools.keys():
+		var u: String = String(uid)
+		if eh.army.has(u) or not (city["buildings"] as Array).has(UnitType.building_for(u)) \
+				or not eh.wallet.can_afford(UnitType.cost_dict_of(u)):
+			continue
+		best = maxi(best, mini(UnitType.cost_of(u) * int(pools[uid]), int(eh.gold)))
+	return best
+
+
 func _ai_spend(idx: int) -> void:
 	var e: Dictionary = _enemies[idx]
 	var eh: Hero = e["hero"] as Hero
@@ -7969,10 +8029,13 @@ func _ai_spend(idx: int) -> void:
 			break
 	if not current_city.is_empty() and int(e.get("muster_until", -1)) >= 0:
 		_ai_take_garrison(eh, current_city)
+	var smart: bool = bool(_level["spends"])
+	if smart and not current_city.is_empty():
+		_ai_collect(eh, current_city)
 	var priority: Array = ["kaserne", "markt", "schmiede", "reiterei", "spaeher", "gilde", "mauer", "zitadelle"]
 	var guard: int = 0
 	var spent: bool = true
-	while spent and guard < 24:
+	while spent and guard < (600 if smart else 24):
 		guard += 1
 		spent = false
 		for bid in priority:
@@ -8049,6 +8112,8 @@ func _ai_spend(idx: int) -> void:
 			e["recruit_idx"] = (slot + 1) % f_order.size()
 			spent = true
 			break
+		if not spent and smart:
+			spent = _ai_make_room(eh, current_city)
 
 
 # Die KI lernt in ihrer Gilde nach denselben Regeln wie der Spieler und baut
@@ -8096,7 +8161,10 @@ func _ai_unsold(oid: int) -> int:
 # lief ohne Kampf hinein. Gekauft wird aus dem Vorrat der Stadt, zum vollen
 # Preis, reihum ueber die Staedte - teure Truppen zuerst, sie halten laenger.
 func _ai_buy_guards(oid: int, eh: Hero) -> void:
-	var want: int = _threat_gold(eh.army) * AI_GUARD_PCT / 100
+	var want: int = _threat_gold(eh.army) * _ai_level("guard") / 100
+	# Mehr Gold, als der Held ausgeben kann: dann in die Waelle.
+	if bool(_level["spends"]) and int(eh.gold) > AI_RICH:
+		want *= 2
 	var bought: bool = true
 	while bought:
 		bought = false
@@ -8172,6 +8240,8 @@ func _ai_supply(city: Dictionary, eh: Hero) -> int:
 		if int(pools[uid]) > 0 and eh.can_add_unit(u) \
 				and eh.wallet.can_afford(UnitType.cost_dict_of(u)):
 			worth += UnitType.cost_of(u) * int(pools[uid])
+	if bool(_level["spends"]) and eh.army.size() >= Hero.MAX_ARMY_SLOTS:
+		worth = maxi(worth, _ai_best_offer(city, eh))
 	return mini(worth, int(eh.gold))
 
 
@@ -8203,7 +8273,7 @@ func _ai_walls(idx: int) -> Dictionary:
 			out[Vector2i(m["pos"])] = true
 	for oi in range(_enemies.size()):
 		var oh: Hero = _enemies[oi]["hero"] as Hero
-		if oi != idx and oh != null and (_turn_number < AI_RIVAL_TRUCE_DAYS \
+		if oi != idx and oh != null and (_turn_number < _ai_level("truce") \
 				or not AiPlan.beats(mine, _hero_power(oh, int(_enemies[oi]["owner_id"])),
 					AI_HUNT_SAFETY_PCT)):
 			out[oh.position] = true
@@ -8219,7 +8289,7 @@ func _ai_walls(idx: int) -> Dictionary:
 	for ph in _heroes:
 		var h: Hero = ph as Hero
 		if h != null and (_at_grace(_enemies[idx])
-				or not AiPlan.beats(mine, _hero_power(h, OWNER_HERO), AI_PLAYER_HUNT_PCT)):
+				or not AiPlan.beats(mine, _hero_power(h, OWNER_HERO), _ai_level("hunt"))):
 			out[h.position] = true
 	return out
 
@@ -8376,7 +8446,7 @@ func _enemy_march(idx: int, new_day: bool = true) -> Callable:
 	var best_score: int = 1 << 30
 	var mine: int = _hero_power(eh, oid)
 	var grace: bool = _at_grace(e)
-	var truce: bool = _turn_number < AI_RIVAL_TRUCE_DAYS
+	var truce: bool = _turn_number < _ai_level("truce")
 	var on_attack: bool = false
 	var cands: Array = []
 	for i in range(_cities.size()):
@@ -8392,10 +8462,11 @@ func _enemy_march(idx: int, new_day: bool = true) -> Callable:
 		if in_city >= 0:
 			held += _hero_power(_heroes[in_city] as Hero, OWNER_HERO)
 		if not AiPlan.beats(mine, held,
-				AI_PLAYER_RAID_PCT if vs_player else AiPlan.FIGHT_MARGIN_PCT):
+				_ai_level("raid") if vs_player else AiPlan.FIGHT_MARGIN_PCT):
 			continue
 		cands.append(["city", i, cp,
-			AiPlan.pull("city" if cowner == OWNER_NEUTRAL else "city_foe")])
+			AiPlan.pull("city" if cowner == OWNER_NEUTRAL else "city_foe")
+				+ (_ai_level("eager") if vs_player else 0)])
 	for i in range(_objects.size()):
 		var obj: Dictionary = _objects[i]
 		var okind: int = int(obj["kind"])
@@ -8431,8 +8502,8 @@ func _enemy_march(idx: int, new_day: bool = true) -> Callable:
 	if _hero != null and not grace and pls_pos.x >= 0 \
 			and (_turn_number - pls_turn) < FOG_ROT_TURNS \
 			and AiPlan.beats(mine, int(e.get("player_last_seen_army", _player_gold_power())),
-				AI_PLAYER_HUNT_PCT):
-		cands.append(["hero", -1, pls_pos, AiPlan.pull("hero")])
+				_ai_level("hunt")):
+		cands.append(["hero", -1, pls_pos, AiPlan.pull("hero") + _ai_level("eager")])
 	var rs_hunt: Dictionary = e.get("rivals_seen", {})
 	for rid_key in rs_hunt.keys():
 		var entry: Dictionary = rs_hunt[rid_key]
@@ -9057,7 +9128,8 @@ func _finalize_turn() -> void:
 # was er NICHT sieht: die Lage aller Parteien, einmal je Tag.
 
 func _log_new_game() -> void:
-	GLog.begin("Karte %d, Volk %s" % [_seed, FACTION_NAMES[clampi(_player_faction, 0, 3)]])
+	GLog.begin("Karte %d, Volk %s, %s" % [_seed, FACTION_NAMES[clampi(_player_faction, 0, 3)],
+		AiPlan.level(_difficulty)["name"]])
 	_log_day()
 
 
@@ -9353,6 +9425,7 @@ func _capture_state() -> Dictionary:
 		# den Riegeln - der wird OHNE Riegel neu gebaut, sonst stuenden
 		# Staedte und Helden ploetzlich im Gebirge.
 		"ridges": _ridges_enabled,
+		"difficulty": _difficulty,
 		"ways": (_map.get("ways", {}) as Dictionary).keys(),
 		"keys": _keys.duplicate(),
 	}
@@ -9452,6 +9525,7 @@ func _restore_state(d: Dictionary) -> bool:
 	_game_won = false
 	_game_lost = false
 	# 3) Abgeleitetes neu berechnen + zeichnen.
+	_difficulty = int(d.get("difficulty", 0))
 	_restore_ways(d.get("ways"))
 	_recompute_fog_player()
 	for i in range(_enemies.size()):
