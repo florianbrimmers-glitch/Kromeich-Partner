@@ -520,12 +520,17 @@ def helm(kind, P, pts, mats):
         out.append(ball(r * 1.05, (x, y, z + r * 0.75), STEEL_DARK, squash=(1, 1, 0.6)))
         for sx in (-1, 1):
             out.append(tube("horn", [(x + sx * r * 0.8, y, z + r * 0.6),
-                                     (x + sx * r * 1.6, y + r * 0.1, z + r * 1.1),
-                                     (x + sx * r * 1.9, y - r * 0.2, z + r * 1.9)],
-                            [r * 0.22, r * 0.14, r * 0.04], "#d9d0b6"))
+                                     (x + sx * r * 1.9, y + r * 0.1, z + r * 1.0),
+                                     (x + sx * r * 2.3, y - r * 0.2, z + r * 2.5)],
+                            [r * 0.34, r * 0.26, r * 0.04], "#d9d0b6"))
     elif kind == "cap":
-        out.append(ball(r * 1.10, (x, y + r * 0.08, z + r * 0.42), LEATHER,
-                        squash=(1, 1, 0.66)))
+        # Eisenhut mit breiter Krempe.
+        out.append(ball(r * 1.10, (x, y + r * 0.08, z + r * 0.42), STEEL,
+                        squash=(1, 1, 0.72)))
+        out.append(cone(r * 2.05, r * 1.15, r * 0.32, (x, y + r * 0.05, z + r * 0.48), STEEL, verts=20))
+        out += extra([tube("feather", [(x - r * 0.8, y + r * 0.3, z + r * 0.7), (x - r * 1.0, y + r * 1.2, z + r * 1.7),
+                                       (x - r * 0.9, y + r * 2.6, z + r * 1.7)],
+                           [r * 0.10, r * 0.28, r * 0.05], "#a8342c")], "head")
         out.append(lump((x - r * 0.4, y + r * 0.4, z + r * 0.9), r * 0.35,
                         mats.get("plume", GOLD), squash=0.5, seed=5))
     elif kind in ("hood", "cowl"):
@@ -560,8 +565,8 @@ def helm(kind, P, pts, mats):
                         squash=(1, 1, 0.6)))
     elif kind == "eared":
         for sx in (-1, 1):
-            out.append(cone(r * 0.35, r * 0.02, r * 1.4,
-                            (x + sx * r * 1.25, y + r * 0.1, z + r * 0.25),
+            out.append(cone(r * 0.42, r * 0.02, r * 1.9,
+                            (x + sx * r * 1.45, y + r * 0.1, z + r * 0.30),
                             mats["skin"], rot=(0, math.radians(sx * 75), 0), verts=6))
     elif kind == "fanged":
         out.append(ball(r * 1.02, (x, y + r * 0.1, z + r * 0.35), "#1c1820",
@@ -589,6 +594,62 @@ def helm(kind, P, pts, mats):
 
 # ---------------------------------------------------------------- Waffen
 
+# ------------------------------------------------------- Erkennungszeichen
+#
+# It. 111: im Kampf ist eine Figur daumennagelgross. Dort zaehlt der UMRISS,
+# nicht das Muster - als Schatten waren Moench und Lich dieselbe Figur,
+# ebenso Armbruster und Ork. Jede Einheit traegt deshalb etwas, das oben
+# oder hinten uebersteht.
+
+def extra(parts, bone=None):
+    """Zubehoer: zaehlt beim Einpassen auf die Stufengroesse nicht mit
+    (gen_creatures.fit_to_tier), sonst schrumpft ein Helmbusch seinen Traeger.
+    bone: woran es haengt (gen_anim.py), sonst der naechste Knochen."""
+    for ob in parts:
+        at = ob.data.attributes.new("extra", "FLOAT", "POINT")
+        for d in at.data:
+            d.value = 1.0
+        if bone:
+            ob["bone"] = bone
+    return parts
+
+
+def behind(P, pts, x, y, z):
+    """Punkt am Rumpf, mit dessen Drehung: y > 0 ist hinten."""
+    return rot_z((x, y, z), pts.get("tw", 0.0))
+
+
+def crest(head, r, col, big=1.0):
+    """Helmbusch: von der Stirn ueber den Scheitel in den Nacken."""
+    x, y, z = head
+    q = [(-0.45, 1.25), (0.0, 1.75), (0.75, 1.85), (1.45, 1.25), (1.75, 0.35)]
+    return extra([tube("crest", [(x, y + r * a * big, z + r * (1.0 + (b - 1.0) * big)) for a, b in q],
+                       [r * w * big for w in (0.14, 0.30, 0.36, 0.30, 0.10)], col, levels=2)], "head")
+
+
+def horn_pair(head, r, col, out=1.0, up=1.0, thick=0.26, fwd=0.0):
+    """Zwei geschwungene Hoerner an den Schlaefen."""
+    x, y, z = head
+    return extra([tube("horns", [(x + s * r * 0.75, y, z + r * 0.45),
+                                 (x + s * r * (0.9 + 0.75 * out), y + r * 0.1, z + r * (0.45 + 0.35 * up)),
+                                 (x + s * r * (0.9 + 1.0 * out), y - r * 0.1 * fwd, z + r * (0.45 + 1.05 * up)),
+                                 (x + s * r * (0.9 + 0.75 * out), y - r * 0.5 * fwd, z + r * (0.45 + 1.7 * up))],
+                       [r * thick, r * thick * 0.85, r * thick * 0.5, r * 0.03], col) for s in (-1, 1)], "head")
+
+
+def spike(a, b, r, col):
+    return tube("spike", [a, lerp(a, b, 0.5), b], [r, r * 0.6, r * 0.08], col)
+
+
+def axe_blade(x, y, z, size, s):
+    """Halbmond in der y-z-Ebene, Schneide nach s * y."""
+    vs = [(x, y, z - size * 0.28), (x, y, z + size * 0.28)]
+    for k in range(7):
+        a = math.radians(58 - k * 116 / 6)
+        vs.append((x, y + s * size * (0.35 + 0.62 * math.cos(a)), z + size * 1.02 * math.sin(a)))
+    return sheet("axeblade", vs, [tuple(range(len(vs)))], STEEL, size * 0.10)
+
+
 def weapon(kind, P, pts, mats):
     H = P.H
     hx, hy, hz = pts["handR"]
@@ -604,8 +665,8 @@ def weapon(kind, P, pts, mats):
         out.append(tube("shaft", [(hx, hy + 0.30 * H, hz + 0.02 * H),
                                   (hx, hy - ln + 0.30 * H, hz + 0.10 * H)],
                         [0.013 * H, 0.012 * H], WOOD))
-        out.append(cone(0.03 * H, 0.0, 0.13 * H,
-                        (hx, hy - ln + 0.23 * H, hz + 0.11 * H), STEEL,
+        out.append(cone(0.048 * H, 0.0, 0.19 * H,
+                        (hx, hy - ln + 0.21 * H, hz + 0.11 * H), STEEL,
                         rot=(math.radians(93), 0, 0), verts=4, smooth=False))
     elif kind == "lance":
         # AUFRECHT mit Wimpel, wie der Champion im Vorbild. Waagerecht
@@ -635,8 +696,8 @@ def weapon(kind, P, pts, mats):
             if i == 1:
                 tip = (x + 0.15 * H, y - 0.3 * blade, z + 0.9 * blade)
             out.append(tube("blade", [(x, y, z), tip],
-                            [0.018 * H, 0.006 * H], "#c9d2db"))
-            out.append(slab((0.05 * H, 0.008 * H, 0.008 * H), (x, y, z + 0.01 * H),
+                            [(0.024 if kind != "greatsword" else 0.036) * H, 0.007 * H], "#c9d2db"))
+            out.append(slab((0.065 * H, 0.011 * H, 0.011 * H), (x, y, z + 0.01 * H),
                             GOLD))
     elif kind in ("bow", "longbow"):
         # Bogen QUER vor dem Koerper in der linken Hand (It. 61): senkrecht
@@ -658,30 +719,64 @@ def weapon(kind, P, pts, mats):
     elif kind == "crossbow":
         out.append(slab((0.022 * H, 0.20 * H, 0.026 * H), (hx, hy - 0.10 * H, hz),
                         WOOD))
-        out.append(tube("xbow", [(hx - 0.17 * H, hy - 0.26 * H, hz),
+        out.append(tube("xbow", [(hx - 0.22 * H, hy - 0.22 * H, hz),
                                  (hx, hy - 0.29 * H, hz),
-                                 (hx + 0.17 * H, hy - 0.26 * H, hz)],
-                        [0.008 * H, 0.012 * H, 0.008 * H], STEEL_DARK))
+                                 (hx + 0.22 * H, hy - 0.22 * H, hz)],
+                        [0.011 * H, 0.019 * H, 0.011 * H], STEEL_DARK))
     elif kind == "axe":
-        out.append(tube("haft", [(hx, hy, hz - 0.06 * H), (hx, hy - 0.08 * H, hz + 0.34 * H)],
-                        [0.013 * H, 0.012 * H], WOOD))
-        out.append(slab((0.006 * H, 0.08 * H, 0.06 * H),
-                        (hx, hy - 0.13 * H, hz + 0.30 * H), STEEL))
+        # Doppelaxt, geschultert nach oben: von der Seite der halbe Zwerg.
+        out.append(tube("haft", [(hx, hy, hz - 0.10 * H), (hx, hy - 0.12 * H, hz + 0.52 * H)],
+                        [0.018 * H, 0.016 * H], WOOD))
+        for s in (-1, 1):
+            out.append(axe_blade(hx, hy - 0.11 * H, hz + 0.46 * H, 0.17 * H, s))
+        extra(out)
     elif kind == "dagger":
-        out.append(tube("dagger", [(hx, hy, hz), (hx, hy - 0.16 * H, hz + 0.05 * H)],
-                        [0.012 * H, 0.004 * H], "#c9d2db"))
+        # Krummes Messer, fast so lang wie sein Arm.
+        out.append(tube("dagger", [(hx, hy, hz), (hx, hy - 0.15 * H, hz + 0.02 * H),
+                                   (hx, hy - 0.27 * H, hz + 0.12 * H)],
+                        [0.016 * H, 0.026 * H, 0.004 * H], "#c9d2db"))
     elif kind == "club":
         out.append(tube("club", [(hx, hy + 0.04 * H, hz - 0.04 * H),
                                  (hx - 0.03 * H, hy - 0.14 * H, hz + 0.32 * H)],
-                        [0.025 * H, 0.06 * H], WOOD, levels=2))
+                        [0.025 * H, 0.075 * H], WOOD, levels=2))
+        # Eisendornen rundum.
+        for k in range(9):
+            t, a = 0.55 + 0.17 * (k % 3), k * 2.25
+            c = (hx - 0.03 * H * t, hy + 0.04 * H - 0.18 * H * t, hz - 0.04 * H + 0.36 * H * t)
+            d = (math.cos(a), math.sin(a) * 0.9, math.sin(a) * 0.45)
+            out.append(spike(tuple(c[i] + d[i] * 0.045 * H for i in range(3)),
+                             tuple(c[i] + d[i] * 0.125 * H for i in range(3)), 0.018 * H, STEEL))
     elif kind == "boulder":
-        out.append(lump((hx, hy - 0.06 * H, hz + 0.14 * H), 0.12 * H, "#8a857a",
+        out.append(lump((hx, hy - 0.01 * H, hz + 0.12 * H), 0.12 * H, "#8a857a",
                         strength=0.3, squash=0.9, seed=4))
     elif kind in ("staff", "staff_orb"):
         out.append(tube("staff", [(hx, hy, hz - 0.62 * H), (hx, hy, hz + 0.40 * H)],
                         [0.014 * H, 0.012 * H], WOOD))
         if kind == "staff_orb":
-            out.append(ball(0.05 * H, (hx, hy, hz + 0.45 * H), "#7dffb0"))
+            out.append(ball(0.055 * H, (hx, hy, hz + 0.47 * H), "#7dffb0"))
+            # Knochenklaue um die Kugel.
+            out += extra([tube("prong", [(hx, hy, hz + 0.38 * H),
+                                         (hx + 0.075 * H * math.cos(a), hy + 0.075 * H * math.sin(a), hz + 0.45 * H),
+                                         (hx + 0.045 * H * math.cos(a), hy + 0.045 * H * math.sin(a), hz + 0.58 * H)],
+                               [0.014 * H, 0.014 * H, 0.003 * H], "#ddd5bf")
+                          for a in (0.5, 2.1, 3.7, 5.3)])
+        else:
+            # Sonnenscheibe: Ring mit Strahlen, quer zum Blick.
+            # Ueber Kopfhoehe - auf Kopfhoehe verschwand sie vor der Kapuze.
+            z = hz + 0.62 * H
+            out += extra([tube("staff", [(hx, hy, hz + 0.38 * H), (hx, hy, hz + 0.56 * H)], [0.012 * H] * 2, WOOD)])
+            bpy.ops.mesh.primitive_torus_add(major_radius=0.080 * H, minor_radius=0.014 * H, major_segments=20,
+                                             minor_segments=6, location=(hx, hy, z), rotation=(0, math.radians(90), 0))
+            ring = bpy.context.active_object
+            bpy.ops.object.transform_apply(location=True, rotation=True)
+            ring.data.materials.append(bk.material("m" + GOLD, GOLD))
+            sun = [ring, ball(0.035 * H, (hx, hy, z), GOLD)]
+            for k in range(8):
+                a = math.radians(45 * k)
+                c, s = math.cos(a), math.sin(a)
+                sun.append(spike((hx, hy + 0.08 * H * c, z + 0.08 * H * s),
+                                 (hx, hy + 0.145 * H * c, z + 0.145 * H * s), 0.016 * H, GOLD))
+            out += extra(sun)
     elif kind == "branch":
         out.append(tube("branch", [(hx, hy, hz), (hx - 0.05 * H, hy - 0.2 * H, hz + 0.25 * H),
                                    (hx - 0.12 * H, hy - 0.28 * H, hz + 0.42 * H)],
@@ -689,10 +784,27 @@ def weapon(kind, P, pts, mats):
     return out
 
 
-def shield(P, pts, col, trim):
+def tower_shield(P, c, col, trim, rot, k=1.0):
+    """Hoher Schild um c: gewoelbte Tafel, Goldrand, Buckel."""
+    H = P.H * k
+    x, y, z = c
+    f = rot_z((0, -1, 0), rot)
+    at = lambda d, u=0.0: (x + f[0] * d * H, y + f[1] * d * H, z + u * H)   # noqa: E731
+    R = (0, 0, rot)
+    return [slab((0.125 * H, 0.010 * H, 0.215 * H), at(0.0), trim, rot=R),
+            slab((0.108 * H, 0.014 * H, 0.198 * H), at(0.012), col, rot=R),
+            slab((0.016 * H, 0.016 * H, 0.198 * H), at(0.018), trim, rot=R),
+            slab((0.108 * H, 0.016 * H, 0.014 * H), at(0.018, 0.05), trim, rot=R),
+            slab((0.112 * H, 0.008 * H, 0.202 * H), at(-0.008), WOOD, rot=R),      # Rueckseite
+            ball(0.034 * H, at(0.035, 0.05), trim, subdiv=1)]
+
+
+def shield(P, pts, col, trim, kind="round"):
     """Rundschild vorn an der linken Hand (It. 61: seitlich war es eine Kante)."""
     H = P.H
     lx, ly, lz = pts["handL"]
+    if kind == "tower":
+        return tower_shield(P, (lx + 0.03 * H, ly - 0.05 * H, lz + 0.03 * H), col, trim, math.radians(-25))
     bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.15 * H,
                                         depth=0.025 * H, location=(0, 0, 0))
     ob = bpy.context.active_object

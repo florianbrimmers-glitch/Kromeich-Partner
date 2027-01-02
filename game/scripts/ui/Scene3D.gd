@@ -186,6 +186,26 @@ static func dress(mat: StandardMaterial3D) -> bool:
 	return true
 
 
+# Masse des Koerpers ohne Zubehoer (Helmbusch, Banner, Stab): das traegt in
+# der Punktfarbe Deckkraft 0.5 (tools/surfaces.py).
+static func body_aabb(m: Mesh) -> AABB:
+	var out := AABB()
+	var first := true
+	for i in range(m.get_surface_count()):
+		var arr: Array = m.surface_get_arrays(i)
+		var pts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var cols = arr[Mesh.ARRAY_COLOR]
+		for k in range(pts.size()):
+			if cols != null and (cols as PackedColorArray)[k].a < 0.75:
+				continue
+			if first:
+				out = AABB(pts[k], Vector3.ZERO)
+				first = false
+			else:
+				out = out.expand(pts[k])
+	return out
+
+
 # Fuer Werkzeuge, die ein glb selbst laden (Truppenbilder, Titelbild).
 static func dress_all(root: Node) -> void:
 	for mi in root.find_children("*", "MeshInstance3D", true, false):

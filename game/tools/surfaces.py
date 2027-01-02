@@ -32,7 +32,7 @@ SURFACE_OF = {
     "skin": "d6a582 e2bf9c c99672 c9c4c8 c8e8d0",
     "hide": "9a8a62 b88c6a 6d7f45 7f9a3e 7c8564 8a8078",
     "fur": "6e6660 5e5852 6e6a64 5a5650 4a4642 b08850 e6e0d4 ece8e0 f2efe8 d0c8b8 dcd4c4 e8e0f0 "
-           "8a5a32 c9a86a d9a24a 8fb85a 5a8fc9 8a6ab0 6b625a 1c1820",
+           "8a5a32 a8342c c9a86a d9a24a 8fb85a 5a8fc9 8a6ab0 6b625a 1c1820",
     "feather": "573c25 8a6238 5a3c24 c8c5bf dcd6ca f4f1ea d8d2c6 ece6d8 d8c8a0",
     "bone": "ddd5bf c8bea4 d9d0b6 e8dcc0 e8e0c8 8a8478 a8a29a c9b98a 4a4440 d9a83a",
     "scales": "b0803a e8d8a0",
@@ -175,6 +175,10 @@ def _corner_shade(ob, k, strength=0.82, foot_low=0.72):
     col = me.color_attributes.new("Shade", "FLOAT_COLOR", "POINT")
     me.color_attributes.active_color = col
     far = 0.34 / k
+    # Zubehoer traegt Deckkraft 0.5: fuer das Auge folgenlos (die Materialien
+    # sind undurchsichtig), aber Scene3D.body_aabb misst daran den Koerper.
+    at = me.attributes.get("extra")
+    extra = [d.value > 0.5 for d in at.data] if at else None
     low = min(v.co.z for v in me.vertices)
     for i, v in enumerate(me.vertices):
         n = v.normal
@@ -188,7 +192,7 @@ def _corner_shade(ob, k, strength=0.82, foot_low=0.72):
         # Der Boden nimmt von unten Licht weg.
         foot = min(1.0, (v.co.z - low) * k / 0.45)
         s = (1.0 - strength * (hit / len(_RAYS)) ** 0.85) * (foot_low + (1 - foot_low) * foot)
-        col.data[i].color = (s, s, s, 1.0)
+        col.data[i].color = (s, s, s, 0.5 if extra and extra[i] else 1.0)
 
 
 # ------------------------------------------------- Bauten und Natur (starr)

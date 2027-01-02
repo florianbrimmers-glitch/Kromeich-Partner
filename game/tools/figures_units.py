@@ -63,7 +63,8 @@ def men_spearman(u):
     parts += tabard(u["id"], P, pts, fg.cloth(u), GOLD)
     parts += helm("helm_conical", P, pts, m)
     parts += weapon("spear", P, pts, m)
-    parts += fg.shield(P, pts, fg.cloth(u), GOLD)
+    parts += fg.shield(P, pts, fg.cloth(u), GOLD, kind="tower")
+    parts += fg.crest(pts["head"], P.head_r, "#a8342c", 0.9)
     return parts
 
 
@@ -80,6 +81,9 @@ def men_archer(u):
     px, py, pz = pts["pelvis"]
     parts.append(cone(0.04 * P.H, 0.035 * P.H, 0.22 * P.H,
                       (px + 0.13 * P.H, py + 0.04 * P.H, pz), LEATHER_DARK))
+    # Setzschild auf dem Ruecken.
+    parts += fg.extra(fg.tower_shield(P, fg.behind(P, pts, 0, 0.13 * P.H, pts["chest"][2] - 0.06 * P.H),
+                                      fg.cloth(u), GOLD, pts.get("tw", 0.0) + math.pi, 1.15), "chest")
     return parts
 
 
@@ -98,6 +102,7 @@ def men_crusader(u):
                              rot=(0, 0, tw)))
     parts += cape(u["id"], P, pts, fg.cloth(u))
     parts += helm("helm_great", P, pts, m)
+    parts += fg.crest(pts["head"], P.head_r * 1.1, "#a8342c", 1.25)
     parts += weapon("twin_swords", P, pts, m)
     return parts
 
@@ -132,7 +137,7 @@ def men_cavalier(u):
     Q = Quad("horse")
     m = dict(body="#e6e0d4", legs="#6b625a")
     parts, pts = fg.quadruped(u["id"], Q, m)
-    hp, _ = fg.horse_head(Q, pts, "#e6e0d4", "#9a8f84")
+    hp, hd = fg.horse_head(Q, pts, "#e6e0d4", "#9a8f84")
     parts += hp
     parts += fg.mane_tail(Q, pts, "#d0c8b8")
     parts += fg.caparison(Q, pts, fg.cloth(u), GOLD)
@@ -141,6 +146,10 @@ def men_cavalier(u):
                lance="#e8e0c8", pennant=fg.cloth(u))
     parts += _rider(u, P, rm, pts, Q, "helm_conical", "lance",
                     shield_col=fg.cloth(u), tabard_col=fg.cloth(u))
+    # Federbusch auf der Stirn des Pferdes.
+    px, py, pz = hd["poll"]
+    parts += fg.extra([tube("plume", [(0, py - 0.02, pz), (0, py - 0.03, pz + 0.16), (0, py + 0.10, pz + 0.25),
+                                      (0, py + 0.22, pz + 0.16)], [0.02, 0.05, 0.06, 0.015], fg.cloth(u))], "qhead")
     return parts
 
 
@@ -170,6 +179,7 @@ def elf_dwarf(u):
     parts, pts = biped(u["id"], P, m)
     parts += tabard(u["id"], P, pts, fg.cloth(u), GOLD)
     parts += helm("beard", P, pts, m)
+    parts += fg.horn_pair(pts["head"], P.head_r, "#d9d0b6", out=0.9, up=1.0, thick=0.30)
     parts += weapon("axe", P, pts, m)
     return parts
 
@@ -183,6 +193,19 @@ def elf_archer(u):
     parts += cape(u["id"], P, pts, "#4d5a2e")
     parts += helm("hood", P, pts, m)
     parts += weapon("longbow", P, pts, m)
+    # Pfeile im Koecher, hoch ueber der Schulter, und eine Feder am Kopf.
+    H, arrows = P.H, []
+    for k in range(4):
+        a = (-0.10 * H + k * 0.022 * H, 0.10 * H, pts["top"] + 0.06 * H)
+        b = (a[0] - 0.05 * H + k * 0.012 * H, a[1] + 0.05 * H, a[2] + (0.17 + 0.03 * (k % 2)) * H)
+        arrows.append(tube("shaft", [a, b], [0.006 * H, 0.006 * H], WOOD))
+        arrows.append(tube("fletch", [fg.lerp(a, b, 0.62), b], [0.020 * H, 0.014 * H], "#e8e2d6"))
+    parts += fg.extra(arrows, "chest")
+    hx, hy, hz = pts["head"]
+    r = P.head_r
+    parts += fg.extra([tube("feather", [(hx + r * 0.9, hy, hz + r * 0.5), (hx + r * 1.1, hy + r * 0.9, hz + r * 1.7),
+                                        (hx + r * 1.0, hy + r * 2.2, hz + r * 2.3)],
+                            [r * 0.08, r * 0.24, r * 0.04], "#d8c8a0")], "head")
     return parts
 
 
@@ -251,8 +274,30 @@ def _tree(u, big):
     leaf = ["#4f7a2e", "#3f6b26", "#5f8a36"] if not big else \
         ["#3f6b26", "#2f5a20", "#5a7a2a", "#8a7a2e"]
     top = (0, 0.02 * H, pts["top"] + 0.08 * H)
-    parts += _crown(top, 0.22 * H if not big else 0.27 * H, leaf,
-                    5 if not big else 7, 11 if not big else 21)
+    if big:
+        parts += _crown(top, 0.27 * H, leaf, 7, 21)
+        # Geweih aus kahlen Aesten, das aus der Krone ragt. SCHRAEG gestellt:
+        # im Kampf sieht man ihn von der Seite, quer deckten sich die Aeste.
+        twigs = []
+        for sx in (-1, 1):
+            def at(d, z):
+                return (sx * d * 0.55 * H, top[1] + sx * d * 0.84 * H, top[2] + z * H)
+            a, b, c = at(0.08, 0.0), at(0.27, 0.22), at(0.33, 0.42)
+            twigs.append(tube("antler", [a, b, c], [0.040 * H, 0.034 * H, 0.008 * H], bark))
+            for p0, d, z in ((at(0.285, 0.27), 0.42, 0.35), (at(0.31, 0.35), 0.44, 0.47), (at(0.25, 0.20), 0.17, 0.42)):
+                twigs.append(tube("twig", [p0, at(d, z)], [0.022 * H, 0.005 * H], bark))
+        parts += fg.extra(twigs, "head")
+    else:
+        # Junger Baum: spitze Krone in drei Stockwerken statt einer Kugel.
+        for k, (rr, dz) in enumerate(((0.21, 0.02), (0.165, 0.17), (0.11, 0.30))):
+            for j in range(4 if k < 2 else 1):
+                a = j * math.pi / 2 + k * 0.7
+                d = rr * (0.55 if k < 2 else 0.0)
+                ob = lump((math.cos(a) * d * H, math.sin(a) * d * H + top[1], top[2] + dz * H), rr * 0.72 * H,
+                          leaf[(k + j) % 3], strength=0.45, squash=0.8, seed=11 + k * 5 + j)
+                parts += fg.extra([ob], "head") if k == 2 else [ob]
+        parts += fg.extra([lump((0, top[1], top[2] + 0.42 * H), 0.055 * H, leaf[2], strength=0.3, squash=1.8, seed=3)],
+                          "head")
     # Gesicht im Stamm: zwei dunkle Augenhoehlen mit Glimmen, ein Mund.
     fx, fy, fz = pts["face"]
     for sx in (-1, 1):
@@ -261,6 +306,13 @@ def _tree(u, big):
     parts.append(fg.slab((0.035 * H, 0.01 * H, 0.008 * H),
                          (0, fy - 0.01 * H, fz - 0.05 * H), "#2a1e14"))
     if big:
+        # Moosbart bis zu den Wurzeln.
+        for k in range(5):
+            x = (k - 2) * 0.030 * H
+            ln = (0.30 - 0.05 * abs(k - 2)) * H
+            parts.append(tube("beard", [(x, fy - 0.01 * H, fz - 0.07 * H), (x * 1.3, fy - 0.06 * H, fz - 0.07 * H - ln * 0.5),
+                                        (x * 1.1, fy - 0.03 * H, fz - 0.07 * H - ln)],
+                              [0.022 * H, 0.030 * H, 0.005 * H], "#6f8a3a"))
         # Moos und Pilze an den Schultern - der alte Baum.
         for sx in (-1, 1):
             parts.append(lump((sx * 0.12 * H, -0.02 * H, 0.66 * H), 0.06 * H,
@@ -383,6 +435,17 @@ def nec_zombie(u):
         parts.append(cone(0.035 * P.H, 0.0, 0.10 * P.H,
                           (sx * 0.06 * P.H, -0.05 * P.H, P.leg - 0.02 * P.H),
                           "#6b6450", rot=(rad(180), 0, 0), verts=5))
+    # Woran er gestorben ist: Beil und Pfeile stecken noch im Ruecken.
+    H, z = P.H, pts["chest"][2]
+    at = lambda x, y, dz: fg.behind(P, pts, x * H, y * H, z + dz * H)      # noqa: E731
+    junk = [tube("haft", [at(0.03, 0.05, 0.02), at(0.06, 0.30, 0.22)], [0.016 * H, 0.014 * H], WOOD)]
+    bx, by, bz = at(0.035, 0.09, 0.05)
+    junk.append(fg.axe_blade(bx, by, bz, 0.13 * H, -1))
+    for x, dx, dz in ((-0.05, -0.05, 0.10), (-0.02, 0.0, -0.10)):
+        a, b = at(x, 0.05, dz), at(x + dx, 0.29, dz + 0.10)
+        junk.append(tube("shaft", [a, b], [0.007 * H, 0.007 * H], WOOD))
+        junk.append(tube("fletch", [fg.lerp(a, b, 0.72), b], [0.022 * H, 0.016 * H], "#e8e2d6"))
+    parts += fg.extra(junk, "chest")
     return parts
 
 
@@ -431,9 +494,10 @@ def nec_vampire(u):
     # Hoher Kragen.
     cx, cy, cz = pts["chest"]
     for sx in (-1, 1):
-        parts.append(fg.slab((0.05 * P.H, 0.006 * P.H, 0.06 * P.H),
-                             (sx * 0.06 * P.H, cy + 0.05 * P.H, pts["top"] + 0.05 * P.H),
-                             "#7a1f2a", rot=(rad(-15), 0, rad(sx * 25))))
+        # Hochgeschlagen bis ueber den Scheitel, in zwei Spitzen.
+        q = [fg.behind(P, pts, sx * x * P.H, y * P.H, pts["top"] + z * P.H) for x, y, z in
+             ((0.0, 0.07, -0.03), (0.13, -0.01, -0.03), (0.22, 0.03, 0.25), (0.09, 0.10, 0.13), (0.0, 0.11, 0.10))]
+        parts += fg.extra([fg.sheet("collar", q, [(0, 1, 2, 3, 4)], "#7a1f2a", 0.012 * P.H)], "chest")
     parts += helm("fanged", P, pts, m)
     return parts
 
@@ -463,11 +527,25 @@ def nec_lich(u):
     pts = dict(head=head, handR=haR, handL=haL, top=z_sh, chest=(0, 0, z_sh))
     parts += helm("skull_glow", P, pts, dict(skin=BONE))
     # Krone.
-    for k in range(5):
-        a = rad(-90 + (k - 2) * 30)
-        parts.append(cone(0.012 * H, 0.0, 0.05 * H,
-                          (math.cos(a) * P.head_r * 0.85, head[1] + math.sin(a) * P.head_r * 0.85,
-                           head[2] + P.head_r * 0.85), GOLD, verts=4))
+    # Hoch und rundum (It. 111): als Schatten war er sonst der Moench.
+    r = P.head_r
+    spikes = []
+    for k in range(8):
+        a = rad(-90 + k * 45)
+        c, s = math.cos(a), math.sin(a)
+        ln = 2.0 if k % 2 == 0 else 1.3
+        spikes.append(fg.spike((c * r * 0.88, head[1] + s * r * 0.88, head[2] + r * 0.40),
+                               (c * r * 1.35, head[1] + s * r * 1.35, head[2] + r * (0.6 + ln)), r * 0.20, GOLD))
+    spikes.append(cone(r * 1.02, r * 1.08, r * 0.30, (0, head[1], head[2] + r * 0.45), GOLD, verts=16))
+    parts += fg.extra(spikes, "head")
+    ribs = []
+    for sx in (-1, 1):
+        for k in range(3):
+            ribs.append(tube("rib", [(sx * 0.09 * H, 0.03 * H, z_sh + 0.01 * H),
+                                     (sx * (0.20 + 0.02 * k) * H, (0.05 + 0.05 * k) * H, z_sh + (0.09 - 0.03 * k) * H),
+                                     (sx * (0.22 + 0.03 * k) * H, (0.03 + 0.09 * k) * H, z_sh + (0.22 - 0.05 * k) * H)],
+                             [0.020 * H, 0.016 * H, 0.003 * H], BONE))
+    parts += fg.extra(ribs, "chest")
     parts += weapon("staff_orb", P, pts, {})
     return parts
 
@@ -482,7 +560,12 @@ def nec_blackknight(u):
     parts += cape(u["id"], P, pts, "#4a1c24")
     # Schulterpanzer.
     for k in ("shL", "shR"):
-        parts.append(ball(0.07 * P.H, pts[k], "#2a2b31", squash=(1.1, 1, 0.7)))
+        parts.append(ball(0.085 * P.H, pts[k], "#2a2b31", squash=(1.1, 1, 0.7)))
+        x, y, z = pts[k]
+        sx = 1 if x > 0 else -1
+        parts += fg.extra([fg.spike((x + sx * d * 0.4 * P.H, y + e * P.H, z + 0.03 * P.H),
+                                    (x + sx * d * P.H, y + e * 2.2 * P.H, z + h * P.H), 0.022 * P.H, STEEL_DARK)
+                           for d, e, h in ((0.05, 0.0, 0.17), (0.13, 0.03, 0.12), (0.13, -0.03, 0.10))], "chest")
     parts += helm("helm_horned", P, pts, m)
     parts += weapon("greatsword", P, pts, m)
     return parts
@@ -507,6 +590,12 @@ def ork_goblin(u):
         parts.append(ball(r * 0.16, (hx + sx * r * 0.35, hy - r * 0.85, hz + r * 0.2),
                           "#e8d050", subdiv=1))
     parts += weapon("dagger", P, pts, m)
+    # Haarschopf und der Sack mit der Beute.
+    parts += fg.extra([tube("tuft", [(hx, hy + r * 0.1, hz + r * 0.8), (hx, hy + r * 0.3, hz + r * 1.7),
+                                     (hx, hy + r * 1.2, hz + r * 2.1)], [r * 0.24, r * 0.32, r * 0.04], "#1c1820")], "head")
+    sx_, sy_, sz_ = fg.behind(P, pts, 0.02 * P.H, 0.17 * P.H, pts["chest"][2] - 0.05 * P.H)
+    parts += fg.extra([lump((sx_, sy_, sz_), 0.15 * P.H, "#7a5a34", strength=0.15, squash=1.15, seed=8),
+                       cone(0.03 * P.H, 0.06 * P.H, 0.07 * P.H, (sx_, sy_ - 0.01 * P.H, sz_ + 0.19 * P.H), "#7a5a34")], "chest")
     return parts
 
 
@@ -541,6 +630,13 @@ def ork_wolfrider(u):
                skin=SKIN["goblin"])
     parts += _rider(u, P, rm, pts, Q, "eared", "spear",
                     tabard_col=fg.cloth(u), trim=None)
+    # Rueckenbanner: der einzige Reiter der Orks.
+    wx, wy, wz = pts["withers"]
+    y, z0, z1 = wy + G * 1.25, wz + 0.10, wz + 0.98
+    flag = [(0, y, z1), (0, y + 0.30, z1 - 0.05), (0, y + 0.21, z1 - 0.18), (0, y + 0.30, z1 - 0.32), (0, y, z1 - 0.36)]
+    parts += fg.extra([tube("pole", [(0, y, z0), (0, y, z1 + 0.06)], [0.014, 0.012], WOOD),
+                       fg.sheet("flag", flag, [(0, 1, 2, 3, 4)], fg.cloth(u), 0.014),
+                       ball(0.045, (0, y, z1 + 0.09), "#ddd5bf")], "chest")
     return parts
 
 
@@ -556,10 +652,31 @@ def ork_orc(u):
     parts.append(tube("strap", [pts["shL"], (0, cy - 0.075 * P.H, cz - 0.04 * P.H),
                                 (-0.08 * P.H, cy - 0.04 * P.H, P.leg + 0.12 * P.H)],
                       [0.014 * P.H] * 3, LEATHER_DARK))
-    parts.append(ball(0.045 * P.H, pts["shL"], LEATHER_DARK, squash=(1.2, 1.1, 0.55)))
+    for k in ("shL", "shR"):
+        x, y, z = pts[k]
+        sx = 1 if x > 0 else -1
+        parts.append(ball(0.075 * P.H, pts[k], LEATHER_DARK, squash=(1.15, 1.1, 0.65)))
+        parts += fg.extra([fg.spike((x + sx * d * 0.4 * P.H, y + e * P.H, z + 0.03 * P.H),
+                                    (x + sx * d * P.H, y + e * 2.0 * P.H, z + 0.13 * P.H), 0.022 * P.H, "#d9d0b6")
+                           for d, e in ((0.05, 0.03), (0.12, 0.0), (0.05, -0.04))], "chest")
+    # Schaedelpfahl auf dem Ruecken.
+    a = fg.behind(P, pts, 0.05 * P.H, 0.10 * P.H, cz - 0.16 * P.H)
+    b = fg.behind(P, pts, -0.02 * P.H, 0.17 * P.H, pts["top"] + 0.30 * P.H)
+    parts += fg.extra([tube("pole", [a, b], [0.014 * P.H, 0.012 * P.H], WOOD),
+                       ball(0.055 * P.H, (b[0], b[1], b[2] + 0.02 * P.H), "#ddd5bf", squash=(0.9, 1.1, 1.0)),
+                       tube("bar", [(b[0], b[1] - 0.11 * P.H, b[2] - 0.07 * P.H), (b[0], b[1] + 0.11 * P.H, b[2] - 0.07 * P.H)],
+                            [0.010 * P.H] * 2, "#ddd5bf")], "chest")
     parts += helm("tusked", P, pts, m)
+    parts += _topknot(pts["head"], P.head_r, 1.0)
     parts += weapon("crossbow", P, pts, m)
     return parts
+
+
+def _topknot(head, r, k):
+    x, y, z = head
+    return fg.extra([tube("knot", [(x, y + r * 0.2, z + r * 0.9), (x, y + r * 0.35, z + r * (0.9 + 0.7 * k)),
+                                   (x, y + r * 1.2, z + r * (0.9 + 0.9 * k)), (x, y + r * 1.9, z + r * (0.9 - 0.2 * k))],
+                          [r * 0.20, r * 0.26, r * 0.30, r * 0.05], "#1c1820")], "head")
 
 
 def _brute(u, skin_col, head_kind, wpn, arms, H):
@@ -574,6 +691,18 @@ def _brute(u, skin_col, head_kind, wpn, arms, H):
     parts += tabard(u["id"], P, pts, fg.cloth(u), None, strip=False)
     parts += helm(head_kind, P, pts, m)
     parts += weapon(wpn, P, pts, m)
+    hx, hy, hz = pts["head"]
+    r = P.head_r
+    if head_kind == "one_eye":
+        # Ein Horn mitten auf der Stirn.
+        parts += fg.extra([tube("brow", [(hx, hy - r * 0.35, hz + r * 0.75), (hx, hy - r * 0.9, hz + r * 1.6),
+                                         (hx, hy - r * 0.7, hz + r * 2.5)], [r * 0.38, r * 0.26, r * 0.04], "#d9d0b6")], "head")
+    else:
+        parts += _topknot(pts["head"], r, 1.3)
+        # Eisenschale auf einer Schulter.
+        x, y, z = pts["shL"]
+        parts.append(ball(0.105 * P.H, (x, y, z + 0.01 * P.H), STEEL_DARK, squash=(1.1, 1.1, 0.7)))
+        parts += fg.extra([fg.spike((x, y, z + 0.06 * P.H), (x + 0.03 * P.H, y, z + 0.19 * P.H), 0.03 * P.H, STEEL)], "chest")
     return parts
 
 
@@ -613,6 +742,11 @@ def ork_roc(u):
                               [0.012 * H, 0.006 * H], "#d9a83a"))
         parts += fg.feather_wing((sx * 0.08 * H, 0.0, 0.60 * H), sx, 0.78 * H,
                                  brown, "#8a6238", lift=0.75, back=0.4)
+    # Federhaube.
+    parts += fg.extra([tube("tuft", [(0, head[1] + 0.02 * H, head[2] + 0.05 * H),
+                                     (0, head[1] + (0.06 + 0.03 * k) * H, head[2] + (0.17 - 0.04 * k) * H),
+                                     (0, head[1] + (0.14 + 0.05 * k) * H, head[2] + (0.22 - 0.08 * k) * H)],
+                            [0.014 * H, 0.024 * H, 0.004 * H], "#5a3c24") for k in range(3)], "qhead")
     # Schwanzfedern als Faecher.
     for k in (-1, 0, 1):
         parts.append(tube("tailf", [(0, 0.34 * H, 0.52 * H),
@@ -638,11 +772,17 @@ def ork_behemoth(u):
     r = P.head_r
     for sx in (-1, 1):
         parts.append(tube("bhorn", [(hx + sx * r * 0.6, hy, hz + r * 0.5),
-                                    (hx + sx * r * 1.5, hy + r * 0.3, hz + r * 1.0),
-                                    (hx + sx * r * 1.6, hy - r * 0.4, hz + r * 1.6)],
-                          [r * 0.3, r * 0.2, r * 0.05], "#d9d0b6"))
+                                    (hx + sx * r * 1.9, hy + r * 0.3, hz + r * 1.0),
+                                    (hx + sx * r * 2.1, hy - r * 0.8, hz + r * 2.0)],
+                          [r * 0.42, r * 0.34, r * 0.05], "#d9d0b6"))
         parts.append(ball(r * 0.15, (hx + sx * r * 0.35, hy - r * 0.85, hz + r * 0.15),
                           "#e85a2a", subdiv=1))
+    # Stachelkamm vom Nacken bis zur Huefte.
+    for k in range(5):
+        a = fg.behind(P, pts, 0, (0.10 - 0.008 * k) * P.H, cz + (0.07 - 0.075 * k) * P.H)
+        ln = (0.17, 0.20, 0.18, 0.14, 0.10)[k] * P.H
+        b = fg.behind(P, pts, 0, (0.10 - 0.008 * k) * P.H + ln * 0.85, a[2] + ln * 0.6)
+        parts += fg.extra([fg.spike(a, b, 0.032 * P.H, "#d9d0b6")])
     # Krallen an den Haenden.
     for k in ("handL", "handR"):
         x, y, z = pts[k]

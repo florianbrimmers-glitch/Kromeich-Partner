@@ -168,7 +168,7 @@ func _test_fits_the_cell() -> void:
 		if not _f._meshes.has(id):
 			continue
 		var cap: float = float(caps.get(int(ud["tier"]), 0.98)) * Scene3D.CELL
-		var a: AABB = (_f._meshes[id] as Mesh).get_aabb()
+		var a: AABB = Scene3D.body_aabb(_f._meshes[id] as Mesh)
 		if a.size.x > cap + 0.01 or a.size.z > cap + 0.01:
 			over.append("%s (%.2f x %.2f, erlaubt %.2f)"
 				% [id, a.size.x, a.size.z, cap])
@@ -180,7 +180,8 @@ func _test_fits_the_cell() -> void:
 # Die Groesse IST die Stufenanzeige (in 2D uebernimmt das die Punktreihe am
 # Sockel). Innerhalb einer Fraktion muss sie deshalb monoton wachsen.
 #
-# GEMESSEN WIRD DIE RAUMDIAGONALE, nicht die Hoehe.
+# GEMESSEN WIRD DIE RAUMDIAGONALE des KOERPERS, nicht die Hoehe. Zubehoer
+# (It. 111: Helmbusch, Banner, Stab) zaehlt nicht mit.
 #
 # Das stand hier schon vor It. 69 und war richtig: ein Vierbeiner ist lang
 # statt hoch, ein Baum breit statt hoch - der Greif waere sonst "kleiner"
@@ -206,7 +207,7 @@ func _test_size_tells_the_tier() -> void:
 			by_fac[fac] = []
 		(by_fac[fac] as Array).append({
 			"tier": int(ud["tier"]), "id": id,
-			"h": (_f._meshes[id] as Mesh).get_aabb().size.length(),
+			"h": Scene3D.body_aabb(_f._meshes[id] as Mesh).size.length(),
 		})
 	for fac in by_fac.keys():
 		var arr: Array = by_fac[fac]
@@ -662,6 +663,12 @@ func _test_surfaces() -> void:
 	_check(no_art.is_empty(), "jedes Material kennt seine Art (ohne: %s)" % str(no_art.slice(0, 8)))
 	_check(no_uv.is_empty(), "was ein Relief traegt, hat UV, Tangenten und Eckenschatten (ohne: %s)" % str(no_uv.slice(0, 8)))
 	_check(flat.is_empty(), "keine Kreatur ist einfarbig glatt (%s)" % str(flat))
+
+	# Zubehoer (It. 111) ist markiert und macht den Koerper nicht kleiner.
+	var monk: Mesh = _f._meshes["men_monk"]
+	_check(monk.get_aabb().size.y > Scene3D.body_aabb(monk).size.y * 1.05
+		and is_equal_approx(Scene3D.body_aabb(_f._meshes["men_griffin"]).size.y, (_f._meshes["men_griffin"] as Mesh).get_aabb().size.y),
+		"der Stab ragt ueber den Moench hinaus und zaehlt nicht zu seiner Groesse")
 
 	# Zweimal anziehen darf nicht zweimal aufhellen: Karte, Kampf und Stadt
 	# teilen sich die Materialien.

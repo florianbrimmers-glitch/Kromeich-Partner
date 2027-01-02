@@ -24,20 +24,20 @@ const BACK := [
 # als Anteil des Quadrats, das die ganze Figur fasst. Von Hand gewaehlt: in
 # 100 Pixeln zaehlt das Gesicht, nicht der Schwanz.
 const SHOT := {
-	"elf_archer": [60.0, 0.45, 0.27, 0.52], "elf_dwarf": [-20.0, 0.48, 0.38, 0.72],
+	"elf_archer": [60.0, 0.43, 0.22, 0.60], "elf_dwarf": [-20.0, 0.46, 0.33, 0.84],
 	"elf_goldwyrm": [20.0, 0.42, 0.36, 0.74], "elf_pegasus": [-20.0, 0.38, 0.42, 0.78],
-	"elf_treant": [20.0, 0.45, 0.38, 0.74], "elf_treefather": [20.0, 0.45, 0.36, 0.76],
+	"elf_treant": [20.0, 0.45, 0.38, 0.74], "elf_treefather": [-35.0, 0.50, 0.24, 0.98],
 	"elf_unicorn": [-20.0, 0.52, 0.34, 0.70], "men_angel": [20.0, 0.50, 0.42, 0.62],
 	"men_archer": [20.0, 0.56, 0.28, 0.56], "men_cavalier": [20.0, 0.60, 0.50, 0.76],
-	"men_crusader": [20.0, 0.52, 0.32, 0.62], "men_griffin": [20.0, 0.76, 0.42, 0.66],
-	"men_monk": [60.0, 0.50, 0.30, 0.58], "men_spearman": [-20.0, 0.50, 0.32, 0.62],
+	"men_crusader": [20.0, 0.52, 0.29, 0.66], "men_griffin": [20.0, 0.76, 0.42, 0.66],
+	"men_monk": [60.0, 0.56, 0.11, 0.90], "men_spearman": [-20.0, 0.50, 0.32, 0.62],
 	"nec_blackknight": [60.0, 0.47, 0.52, 0.68], "nec_bonedragon": [20.0, 0.42, 0.36, 0.76],
 	"nec_lich": [-20.0, 0.48, 0.35, 0.66], "nec_skeleton": [-20.0, 0.52, 0.33, 0.64],
 	"nec_vampire": [20.0, 0.50, 0.30, 0.60], "nec_wight": [20.0, 0.50, 0.30, 0.62],
 	"nec_zombie": [-20.0, 0.50, 0.30, 0.60], "ork_behemoth": [20.0, 0.50, 0.36, 0.76],
 	"ork_cyclops": [-20.0, 0.48, 0.36, 0.74], "ork_goblin": [20.0, 0.42, 0.30, 0.60],
 	"ork_ogre": [-20.0, 0.47, 0.34, 0.68], "ork_orc": [20.0, 0.48, 0.30, 0.60],
-	"ork_roc": [-60.0, 0.40, 0.38, 0.76], "ork_wolfrider": [60.0, 0.66, 0.38, 0.70],
+	"ork_roc": [-60.0, 0.40, 0.38, 0.76], "ork_wolfrider": [60.0, 0.66, 0.30, 0.74],
 }
 const BACK_SHADER := """
 shader_type spatial;
@@ -128,10 +128,15 @@ func _rim(img: Image) -> void:
 func _frame(cam: Camera3D, fig: MeshInstance3D, back: MeshInstance3D, shot: Array) -> void:
 	var lo := Vector2(INF, INF)
 	var hi := Vector2(-INF, -INF)
-	for v in fig.mesh.get_faces():
-		var p: Vector3 = fig.basis * v
-		lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
-		hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
+	for i in range(fig.mesh.get_surface_count()):
+		var arr: Array = fig.mesh.surface_get_arrays(i)
+		var cols: PackedColorArray = arr[Mesh.ARRAY_COLOR]
+		for k in range(cols.size()):
+			if cols[k].a < 0.75:
+				continue  # Zubehoer, siehe Scene3D.body_aabb
+			var p: Vector3 = fig.basis * (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array)[k]
+			lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
+			hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
 	var full: float = maxf(hi.y - lo.y, hi.x - lo.x) * 1.02
 	var side: float = full * float(shot[3])
 	var mid := Vector3((lo.x + hi.x) * 0.5 + full * (float(shot[1]) - 0.5),

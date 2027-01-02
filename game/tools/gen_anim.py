@@ -1020,7 +1020,10 @@ def build(unit, path):
     bones = rig.bones()
     for ob in parts:
         # Was kein Baustein war (Schnabel, Rippen, Hoerner).
-        if not ob.vertex_groups:
+        if "bone" in ob and ob["bone"] in {b[0] for b in bones}:
+            ob.vertex_groups.clear()
+            rigid([ob], ob["bone"])
+        elif not ob.vertex_groups:
             rig.adopt(ob)
     surfaces.dress_parts(uid, parts)
     mesh = bk.merge(uid, parts)

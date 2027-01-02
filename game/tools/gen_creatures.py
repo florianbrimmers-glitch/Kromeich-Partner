@@ -129,11 +129,16 @@ def fit_to_tier(ob, tier):
                 min(zs))
 
     w, d, h, z0 = dims()
-    span = (w * w + d * d + h * h) ** 0.5
-    if span <= 0.0001:
+    if (w * w + d * d + h * h) ** 0.5 <= 0.0001:
         return
+    # Der KOERPER hat die Stufengroesse, Zubehoer (figures.extra) kommt oben
+    # drauf. Mitgemessen schrumpfte der Sonnenstab den Moench um 17 %.
+    at = ob.data.attributes.get("extra")
+    body = [v.co for i, v in enumerate(ob.data.vertices) if at is None or at.data[i].value < 0.5]
+    span = sum((max(p[a] for p in body) - min(p[a] for p in body)) ** 2 for a in range(3)) ** 0.5
     k = TIER_SPAN[int(tier)] / span
     cap = MAX_XY_BY_TIER[int(tier)]
+    w, d = (max(p[a] for p in body) - min(p[a] for p in body) for a in (0, 1))
     if w * k > cap:
         k = cap / w
     if d * k > cap:
