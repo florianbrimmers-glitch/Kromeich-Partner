@@ -422,13 +422,13 @@ const AI_GUARD_PCT := 25
 #
 # AI_HOME_FORCE: ohne Held kauft sie zuerst Truppen in ihre beste Stadt, bis
 #   dort so viel Goldwert steht, erst danach spart sie auf einen neuen Helden.
-# AI_MUSTER_*: ein neu angeworbener Held bleibt in der Stadt, bis er halb so
+# AI_MUSTER_*: ein neu angeworbener Held bleibt in der Stadt, bis er 60 % so
 #   stark ist wie der staerkste Gegner, den er kennt - hoechstens so viele Tage.
 # AI_FEAR_PCT: so viel staerker muss jemand sein, damit sie ihm ausweicht.
 #   Sie zieht sich nur IN EINE STADT zurueck, nie in den Nebel: niemand soll
 #   einem fliehenden Rest hinterherlaufen.
 const AI_HOME_FORCE := 2500
-const AI_MUSTER_PCT := 50
+const AI_MUSTER_PCT := 60
 const AI_MUSTER_MIN := 1500
 const AI_MUSTER_DAYS := 7
 const AI_FEAR_PCT := 30
@@ -2104,19 +2104,17 @@ func _solid_cells(seen_only: bool = false) -> Dictionary:
 
 func _dijkstra(start: Vector2i, monsters_block: bool,
 		pathfinding_tier: int = 0, walls: Dictionary = {},
-		solid: Dictionary = {}) -> Dictionary:
+		solid: Dictionary = {}, keys: Array = []) -> Dictionary:
 	# Dijkstra inline: static-Calls auf class_name Pathfinder liefern
 	# im Android-Export leere Dicts zurueck (gleiches Problem wie bei
 	# MapGen). Also hier direkt gerechnet.
-	# monsters_block: der Spielerheld - seine Schluessel oeffnen Grenztore,
-	# die KI hat keine. `walls`: gar nicht betretbar. `solid`: Ziel ja,
+	# monsters_block: der Spielerheld - seine Schluessel oeffnen Grenztore.
+	# `keys`: die der KI, fuer die gerechnet wird (It. 115). `walls`: gar nicht betretbar. `solid`: Ziel ja,
 	# Zwischenstation nein (_solid_cells).
 	var tiles: Array = _map["tiles"]
 	var costs: Dictionary = {}
 	costs[start] = 0
-	# Grenztore (It. 82): fuer den Spieler offen mit dem passenden
-	# Schluessel, fuer die KI (monsters_block = false) immer zu - sie hat
-	# keine Schluessel und nimmt den Waechter-Pass.
+	# Grenztore (It. 82): offen nur mit dem Schluessel der Partei, die laeuft.
 	var gates: Dictionary = _gate_map()
 	# 4 Richtungen als feste Vector2i-Variablen (statt Array-Literal
 	# im for-Loop), damit GDScript keine Variant-Konvertierung braucht.
@@ -2153,7 +2151,7 @@ func _dijkstra(start: Vector2i, monsters_block: bool,
 			if nx < 0 or nx >= MAP_WIDTH or ny < 0 or ny >= MAP_HEIGHT:
 				continue
 			if not gates.is_empty() and gates.has(Vector2i(nx, ny)):
-				if not monsters_block or not _keys.has(String(gates[Vector2i(nx, ny)])):
+				if not (_keys if monsters_block else keys).has(String(gates[Vector2i(nx, ny)])):
 					continue
 			if walls.has(Vector2i(nx, ny)):
 				continue
@@ -6936,7 +6934,7 @@ func _visit_adventure_object(obj: Dictionary, h: Hero) -> String:
 		Sound.play("recruit")
 		_recompute_costs()
 		_request_redraw()
-		return "Schlüsselmeister: %ser Schlüssel - das %se Grenztor ist offen" % [kcol.capitalize(), kcol]
+		return "%ser Schlüssel: das %se Tor ist offen für alle deine Helden" % [kcol.capitalize(), kcol]
 
 	if kind == OBJECT_BORDER_GATE:
 		var gcol: String = String(obj.get("resource", ""))
@@ -7912,8 +7910,14 @@ func _ai_mustering(idx: int) -> bool:
 	if until < 0 or eh == null:
 		return false
 	var ci: int = _city_at(eh.position)
-	var need: int = maxi(AI_MUSTER_MIN,
-		int(e.get("player_last_seen_army", 0)) * AI_MUSTER_PCT / 100)
+	var strongest: int = int(e.get("player_last_seen_army", 0))
+	# Auch die Rivalen (It. 115): in der zweiten Partie mit Protokoll lief ein
+	# neuer Held dreimal einem doppelt so starken Nachbarn vor die Fuesse.
+	for rid in (e.get("rivals_seen", {}) as Dictionary).keys():
+		var ri: int = _ai_index_for_owner(int(rid))
+		if ri >= 0 and _enemies[ri]["hero"] != null:
+			strongest = maxi(strongest, _hero_power(_enemies[ri]["hero"] as Hero, int(rid)))
+	var need: int = maxi(AI_MUSTER_MIN, strongest * AI_MUSTER_PCT / 100)
 	if _turn_number >= until or ci < 0 or int(_cities[ci]["owner"]) != int(e["owner_id"]) \
 			or _hero_power(eh, int(e["owner_id"])) >= need:
 		e["muster_until"] = -1
@@ -7928,19 +7932,20 @@ func _ai_danger(idx: int, mine: int) -> Dictionary:
 	var e: Dictionary = _enemies[idx]
 	var foes: Array = []
 	for h in _heroes:
-		foes.append([h, _hero_power(h as Hero, OWNER_HERO)])
+		foes.append([h, _hero_power(h as Hero, OWNER_HERO), _keys])
 	if _turn_number >= AI_RIVAL_TRUCE_DAYS:
 		for oi in range(_enemies.size()):
 			if oi != idx and _enemies[oi]["hero"] != null:
 				foes.append([_enemies[oi]["hero"], _hero_power(_enemies[oi]["hero"] as Hero,
-					int(_enemies[oi]["owner_id"]))])
+					int(_enemies[oi]["owner_id"])), _enemies[oi].get("keys", [])])
 	var solid: Dictionary = _solid_cells()
 	for f in foes:
 		var fh: Hero = f[0]
 		if int(f[1]) * 100 < mine * (100 + AI_FEAR_PCT) \
 				or _fog_get(e["fog"], fh.position) != FOG_VISIBLE:
 			continue
-		var reach: Dictionary = _dijkstra(fh.position, false, Skills.pathfinding_tier(fh.skills), {}, solid)
+		var reach: Dictionary = _dijkstra(fh.position, false, Skills.pathfinding_tier(fh.skills), {}, solid,
+			f[2] as Array)
 		for cell in reach.keys():
 			if int(reach[cell]) <= int(fh.max_mp):
 				out[cell] = maxi(int(out.get(cell, 0)), int(f[1]))
@@ -8262,6 +8267,15 @@ const AI_BONUS_KINDS := [OBJECT_SHRINE_ATT, OBJECT_SHRINE_DEF, OBJECT_SHRINE_POW
 func _ai_visit(idx: int, obj: Dictionary) -> void:
 	var eh: Hero = _enemies[idx]["hero"] as Hero
 	var kind: int = int(obj["kind"])
+	if kind == OBJECT_KEYMASTER:
+		var e: Dictionary = _enemies[idx]
+		var mine: Array = (e.get("keys", []) as Array).duplicate()
+		var col: String = String(obj.get("resource", ""))
+		if not mine.has(col):
+			mine.append(col)
+			e["keys"] = mine
+			GLog.line("KI %s holt den %sen Schlüssel" % [_log_party(int(e["owner_id"])), col])
+		return
 	if _bonus_spent(obj):
 		return
 	if MapObj.is_bank(kind):
@@ -8349,7 +8363,8 @@ func _enemy_march(idx: int, new_day: bool = true) -> Callable:
 			solid.erase(ohx.position)
 	if _ai_mustering(idx):
 		return Callable()
-	var ecosts: Dictionary = _dijkstra(eh.position, false, path_tier, walls, solid)
+	var ecosts: Dictionary = _dijkstra(eh.position, false, path_tier, walls, solid,
+		e.get("keys", []) as Array)
 	# ZIELWAHL NACH WERT (It. 98): Weg minus Wert, das Kleinste gewinnt. Bis
 	# dahin nahm die KI schlicht das naechste Ziel. Angepeilt wird nur, was
 	# sie schon gesehen hat (Fog-Symmetrie) und auch schlagen kann - gerechnet
@@ -8392,6 +8407,12 @@ func _enemy_march(idx: int, new_day: bool = true) -> Callable:
 				continue
 			tk = "mine"
 			pull = AiPlan.pull("mine")
+		elif okind == OBJECT_KEYMASTER:
+			# Jede Partei holt sich ihren Schluessel selbst, wie in Heroes.
+			if (e.get("keys", []) as Array).has(String(obj.get("resource", ""))):
+				continue
+			tk = "bonus"
+			pull = AiPlan.pull("key")
 		elif AI_BONUS_KINDS.has(okind) or MapObj.is_bank(okind):
 			if _bonus_spent(obj) or Vector2i(obj["pos"]) == eh.position:
 				continue
@@ -9295,6 +9316,7 @@ func _capture_state() -> Dictionary:
 			"provoked": bool(e.get("provoked", false)),
 			"muster_until": int(e.get("muster_until", -1)),
 			"no_city_since": int(e.get("no_city_since", -1)),
+			"keys": (e.get("keys", []) as Array).duplicate(),
 			"recruit_idx": int(e.get("recruit_idx", 0)),
 			"fog": (e["fog"] as Array).duplicate(),
 			"player_last_seen_pos": SaveCodec.v2i(e["player_last_seen_pos"]),
@@ -9410,6 +9432,7 @@ func _restore_state(d: Dictionary) -> bool:
 			"provoked": bool(e.get("provoked", false)),
 			"muster_until": int(e.get("muster_until", -1)),
 			"no_city_since": int(e.get("no_city_since", -1)),
+			"keys": (e.get("keys", []) as Array).duplicate(),
 			"recruit_idx": int(e.get("recruit_idx", 0)),
 			"fog": SaveCodec.int_array(e.get("fog", [])),
 			"player_last_seen_pos": SaveCodec.to_v2i(e.get("player_last_seen_pos")),

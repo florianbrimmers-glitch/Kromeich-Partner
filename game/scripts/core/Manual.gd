@@ -62,6 +62,8 @@ static func sections(n: Dictionary) -> Array:
 			"Zwei Gebirgsriegel teilen die Karte. Über jeden führen zwei",
 			"Pässe: einer mit Grenztor (den Schlüssel gibt der",
 			"Schlüsselmeister derselben Farbe), einer mit Passwächter.",
+			"Ein Schlüssel gilt für alle deine Helden. Auch die Gegner",
+			"holen sich ihre Schlüssel.",
 			"Auf jedem Feld steht nur eine Sache. Gebäude, Funde,",
 			"Kreaturen und Helden versperren den Weg - auch für die",
 			"Gegner. Wer in einem Pass steht, hält ihn.",

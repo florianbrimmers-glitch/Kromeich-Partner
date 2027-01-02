@@ -13,7 +13,7 @@ const Move := preload("res://scripts/core/Movement.gd")
 
 var _fails: int = 0
 var _done: Array = []
-const EXPECTED := ["_test_blocking", "_test_ways", "_test_link_rule", "_test_maps", "_test_old_save", "_test_full_day",
+const EXPECTED := ["_test_keys", "_test_blocking", "_test_ways", "_test_link_rule", "_test_maps", "_test_old_save", "_test_full_day",
 	"_test_guards", "_test_far_building", "_test_truce", "_test_end_panel"]
 
 
@@ -29,6 +29,7 @@ func _init() -> void:
 	await _test_end_panel()
 	await _test_blocking()
 	await _test_ways()
+	await _test_keys()
 	for t in EXPECTED:
 		_check(_done.has(t), "%s lief bis zum Ende" % t)
 	print("== FERTIG: %d Fehler ==" % _fails)
@@ -352,3 +353,45 @@ func _test_ways() -> void:
 	wm.queue_free()
 	await process_frame
 	_done.append("_test_ways")
+
+
+# Schluessel gelten je Partei, fuer alle ihre Helden (It. 115).
+func _test_keys() -> void:
+	var wm = await _field(20)
+	for x in range(wm.MAP_WIDTH):
+		if x != 5:
+			wm._map["tiles"][10 * wm.MAP_WIDTH + x] = 3
+	wm._objects.append({"pos": Vector2i(5, 10), "kind": wm.OBJECT_BORDER_GATE, "resource": "rot"})
+	wm._objects.append({"pos": Vector2i(4, 2), "kind": wm.OBJECT_KEYMASTER, "resource": "rot", "guard": 0})
+	wm._objects.append({"pos": Vector2i(5, 12), "kind": wm.OBJECT_TREASURE, "gold": 900, "resource": "gold", "guard": 0})
+	var e: Dictionary = wm._enemies[0]
+	var eh = e["hero"]
+	wm._hero.position = Vector2i(17, 9)
+	wm._hero.army = {"men_spearman": 1}
+	var second := Hero.new(Vector2i(14, 9), 40)
+	wm._heroes.append(second)
+	# Der Gegner holt ihn sich - der Spieler hat davon nichts.
+	var a: Callable = wm._enemy_march(0)
+	if a.is_valid():
+		a.call()
+	_check((e.get("keys", []) as Array) == ["rot"] and eh.position == Vector2i(4, 2),
+		"der Gegner holt sich den Schluessel (%s)" % str(e.get("keys", [])))
+	_check(wm._keys.is_empty(), "der Spieler hat ihn damit noch nicht")
+	wm._recompute_costs()
+	_check(not wm._costs.has(Vector2i(5, 12)), "fuer ihn bleibt das Tor zu")
+	for k in 3:
+		a = wm._enemy_march(0)
+		if a.is_valid():
+			a.call()
+	_check(eh.position.y > 10, "und geht durch das Tor (%s)" % eh.position)
+	# Einmal geholt, offen fuer JEDEN eigenen Helden.
+	wm._visit_bonus_object(wm._objects[1])
+	for h in [wm._heroes[0], second]:
+		wm._active_hero = wm._heroes.find(h)
+		wm._recompute_costs()
+		_check(wm._costs.has(Vector2i(5, 11)), "das Tor ist fuer Held %d offen" % (wm._active_hero + 1))
+	var state: Dictionary = JSON.parse_string(JSON.stringify(wm._capture_state()))
+	_check(state["enemies"][0]["keys"] == ["rot"], "der Schluessel steht im Spielstand")
+	wm.queue_free()
+	await process_frame
+	_done.append("_test_keys")

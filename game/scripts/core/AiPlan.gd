@@ -10,7 +10,7 @@ extends RefCounted
 
 # Was ein Ziel an Umweg wert ist, in Bewegungspunkten (4 = ein Feld).
 const PULL := {
-	"city_foe": 80, "hero": 70, "city": 50, "home": 30, "mine": 25,
+	"city_foe": 80, "hero": 70, "city": 50, "home": 30, "key": 20, "mine": 25,
 	"bank": 25, "bonus": 16, "treasure": 12, "monster": 5,
 }
 

@@ -325,7 +325,7 @@ static func effect_of(kind: int) -> String:
 		PORTAL: return "Bringt dich sofort zum anderen Portal."
 		SEER_HUT: return "Der Seher will Rohstoffe und belohnt dich dafür."
 		BORDER_GATE: return "Versperrt den Pass. Öffnet mit dem Schlüssel seiner Farbe."
-		KEYMASTER: return "Gibt dir den Schlüssel für das Grenztor seiner Farbe."
+		KEYMASTER: return "Gibt allen deinen Helden den Schlüssel für das Grenztor seiner Farbe."
 	return ""
 
 
