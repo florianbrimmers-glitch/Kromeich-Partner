@@ -184,6 +184,8 @@ func _test_worldmap() -> void:
 
 	# Der Screen zieht die Stufe aus den Skills des Helden - ohne das
 	# waere das Modul verdrahtet, aber wirkungslos.
+	# Seit It. 113 sperren dabei auch Gebaeude und Helden.
+	skilled = wm.call("_dijkstra", start, true, 3, {}, wm.call("_solid_cells", true))
 	hero.skills = {"pathfinding": 3}
 	wm.call("_recompute_costs")
 	var live: Dictionary = wm.get("_costs")

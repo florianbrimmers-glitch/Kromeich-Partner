@@ -48,6 +48,7 @@ func _init() -> void:
 	await _test_status_combat()
 	await _test_morale_combat()
 	await _test_ai_walks_around()
+	await _test_auto()
 	await _test_turn_bar()
 	await _test_tempo_spells()
 
@@ -1218,3 +1219,69 @@ func _test_tempo_spells() -> void:
 	bs.queue_free()
 	await process_frame
 	_done.append("_test_tempo_spells")
+
+
+# Sofort auswerten (It. 113).
+func _test_auto() -> void:
+	print("== Sofort auswerten ==")
+	var even := {"player_stacks": [{"type": "men_spearman", "count": 20}],
+		"enemy_stacks": [{"type": "ork_goblin", "count": 25}], "seed": 4, "terrain_id": 0,
+		"allow_flee": true, "allow_surrender": true, "surrender_cost": 10}
+	var easy: Dictionary = even.duplicate()
+	easy["player_stacks"] = [{"type": "men_crusader", "count": 20}, {"type": "men_archer", "count": 30}]
+	easy["player_mana"] = 30
+	easy["player_spells"] = ["magic_arrow"]
+	for c in [[even, false], [easy, true]]:
+		var b = TBS.new()
+		b.fx_speed = 1.0
+		root.add_child(b)
+		await process_frame
+		b.set_battle(c[0])
+		for k in 400:
+			if not b._pending_fn.is_valid() and b._fx.is_empty():
+				break
+			b._process(0.05)
+		_check(b._auto_btn.visible == bool(c[1]), "Knopf %s" % ("da, wenn man klar vorn liegt" if c[1] else "nicht in einem offenen Kampf"))
+		_check(b._surrender_btn.visible != b._auto_btn.visible, "er teilt sich den Platz mit Kapitulieren")
+		b.queue_free()
+		await process_frame
+	# Auch waehrend noch ein Effekt laeuft: ein Druck, ein Ergebnis.
+	var bs = TBS.new()
+	bs.fx_speed = 1.0
+	root.add_child(bs)
+	await process_frame
+	var got: Array = []
+	bs.battle_finished.connect(func(r: Dictionary) -> void: got.append(r))
+	bs.set_battle(easy)
+	bs._on_auto()
+	_check(got.size() == 1 and String(got[0]["outcome"]) == "victory", "genau ein Ergebnis, und es ist der Sieg")
+	if not got.is_empty():
+		var left: int = 0
+		for v in (got[0]["player_remaining"] as Dictionary).values():
+			left += int(v)
+		var lost: int = 0
+		for v in (got[0]["casualties"] as Dictionary).values():
+			lost += int(v)
+		_check(left + lost == 50, "Ueberlebende und Gefallene ergeben die Armee (%d + %d)" % [left, lost])
+		_check(int(got[0]["mana_left"]) == 30, "das Mana bleibt unberuehrt")
+	bs.queue_free()
+	await process_frame
+	# Kein Kampf bleibt haengen, auch nicht vor einer Mauer.
+	var open: Array = []
+	var ids: Array = UnitType.all_ids()
+	for k in 24:
+		var w = TBS.new()
+		root.add_child(w)
+		var done: Array = []
+		w.battle_finished.connect(func(r: Dictionary) -> void: done.append(r))
+		w.set_battle({"player_stacks": [{"type": ids[k % 28], "count": 30}, {"type": ids[(k * 5 + 3) % 28], "count": 20}],
+			"enemy_stacks": [{"type": ids[(k * 3 + 7) % 28], "count": 8}], "seed": k, "terrain_id": 0,
+			"siege": k % 3 == 0, "tower_dmg": 10})
+		if done.is_empty():
+			w.run_auto()
+		if done.size() != 1:
+			open.append(k)
+		w.queue_free()
+		await process_frame
+	_check(open.is_empty(), "24 Paarungen, auch Belagerungen: alle entschieden (%s)" % str(open))
+	_done.append("_test_auto")

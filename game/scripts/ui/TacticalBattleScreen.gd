@@ -719,9 +719,10 @@ func _step() -> void:
 				who2, UnitType.name_of(String(st["type"]))])
 			_advance()
 			return
-	if int(slot["side"]) == 0:
+	if int(slot["side"]) == 0 and not _auto:
 		_build_reachable()
 		_refresh()
+		_refresh_auto_button()
 	else:
 		_ai_turn()
 
@@ -877,6 +878,9 @@ func _wait_for_fx(fn: Callable, extra: float = 0.0) -> void:
 	# freigegeben, ein noch wartender Aufruf wuerde auf eine tote Instanz
 	# zeigen.
 	if _finished:
+		return
+	if _auto:
+		_pending_fn = fn
 		return
 	if fx_speed <= 0.0:
 		# Synchron durch - so verspricht es der Kommentar oben, und so war
@@ -1124,6 +1128,15 @@ func _build_ui() -> void:
 	_surrender_btn.pressed.connect(_on_surrender)
 	_place_btn(_surrender_btn, 3)
 	add_child(_surrender_btn)
+
+	_auto_btn = Button.new()
+	_auto_btn.text = "Sofort\nauswerten"
+	_auto_btn.theme_type_variation = "GoldButton"
+	_auto_btn.add_theme_font_size_override("font_size", BTN_FONT)
+	_auto_btn.pressed.connect(_on_auto)
+	_auto_btn.visible = false
+	_place_btn(_auto_btn, 3)
+	add_child(_auto_btn)
 
 	# "Kampf beginnen" liegt allein in derselben Reihe (die vier oben sind
 	# in der Aufstellungsphase unsichtbar) und darf deshalb die ganze
@@ -2583,15 +2596,90 @@ func _claim_morale_extra(side: int, idx: int) -> bool:
 	return false
 
 
+# --- Sofort auswerten (It. 113) --------------------------------------------
+#
+# In der ersten Partie mit Protokoll waren 23 von 26 Kaempfen laengst
+# entschieden und kosteten trotzdem fast sechs Minuten. Der Knopf laesst die
+# Kampf-KI auch die eigene Seite fuehren und rechnet durch - mit DENSELBEN
+# Regeln, Wuerfen und Verlusten, nur ohne Bilder. Der eigene Held zaubert
+# dabei nicht: das Mana bleibt fuer Kaempfe, die es brauchen.
+const AUTO_LEAD := 2.5
+# Hinter heilen Mauern ist der Verteidiger mehr wert.
+const AUTO_LEAD_SIEGE := 3.5
+# Notausgang aus einem Patt: dann uebernimmt der Spieler wieder.
+const AUTO_STEPS := 6000
+var _auto: bool = false
+var _auto_btn: Button = null
+
+
+func _side_gold(stacks: Array) -> float:
+	var sum: float = 0.0
+	for s in stacks:
+		if int(s["count"]) > 0:
+			sum += BattleAI.gold_of(s)
+	return sum
+
+
+func _clearly_ahead() -> bool:
+	var foe: float = _side_gold(_e_stacks)
+	var lead: float = AUTO_LEAD_SIEGE if _siege and _walls_standing() else AUTO_LEAD
+	return foe > 0.0 and _side_gold(_p_stacks) >= foe * lead
+
+
+# Er teilt sich den Platz mit "Kapitulieren": wer so weit vorn liegt,
+# kapituliert nicht.
+func _refresh_auto_button() -> void:
+	if _auto_btn == null:
+		return
+	_auto_btn.visible = not _finished and not _auto and not _tactics_phase and _clearly_ahead()
+	if _surrender_btn != null and _auto_btn.visible:
+		_surrender_btn.visible = false
+	elif _surrender_btn != null and not _tactics_phase:
+		_surrender_btn.visible = _allow_surrender
+
+
+func _on_auto() -> void:
+	if _finished or _tactics_phase:
+		return
+	GLog.detail("R%d Sofort auswerten" % _round)
+	_pending_spell = ""
+	run_auto()
+
+
+# Rechnet den Kampf zu Ende. Schleife statt Rekursion: ein ganzer Kampf in
+# einem Aufruf sprengte sonst den Aufrufstapel von GDScript.
+func run_auto() -> void:
+	_auto = true
+	var speed: float = fx_speed
+	if _pending_fn.is_null():
+		_pending_fn = _step
+	var steps: int = 0
+	while not _finished and _pending_fn.is_valid() and steps < AUTO_STEPS:
+		steps += 1
+		var fn: Callable = _pending_fn
+		_pending_fn = Callable()
+		fn.call()
+		_fx.clear()
+	_late_sounds.clear()
+	_auto = false
+	fx_speed = speed
+	if not _finished:
+		_wait_for_fx(_step)
+
+
 func _ai_turn() -> void:
 	var slot: Dictionary = _turn_order[_active_slot]
-	var estack: Dictionary = _e_stacks[int(slot["idx"])]
+	var side: int = int(slot["side"])
+	var foes: Array = _p_stacks if side == 1 else _e_stacks
+	var who: String = "Gegnerischer" if side == 1 else "Dein"
+	var estack: Dictionary = (_e_stacks if side == 1 else _p_stacks)[int(slot["idx"])]
 	if int(estack["count"]) <= 0:
 		_rebuild_order()
 		_advance()
 		return
 
-	_enemy_cast()
+	if side == 1:
+		_enemy_cast()
 	if _finished:
 		return
 	var epos: Vector2i = Vector2i(estack["pos"])
@@ -2599,15 +2687,15 @@ func _ai_turn() -> void:
 	var atk_s: String = UnitType.name_of(uid)
 	var spd: int = _reach_now(estack)
 	var dist_map := _bfs_for(epos, _others(epos), Abil.ignores_obstacles(uid))
-	var act: Dictionary = BattleAI.choose(estack, _p_stacks, dist_map,
-		spd, _round, _siege and _walls_standing(), _expected_hit,
+	var act: Dictionary = BattleAI.choose(estack, foes, dist_map,
+		spd, _round, side == 1 and _siege and _walls_standing(), _expected_hit,
 		_line_of_fire, _reach_now)
 	var foe: Dictionary = act.get("foe", {}) as Dictionary
 	match String(act["do"]):
 		"wait":
 			# Wie der Warten-Knopf des Spielers: spaeter in der Runde.
 			estack["waited"] = true
-			_set_action("Gegnerischer %s wartet und zieht später in der Runde." % atk_s)
+			_set_action("%s %s wartet und zieht später in der Runde." % [who, atk_s])
 			_rebuild_order(true)
 			_wait_for_fx(_step)
 			return
@@ -2617,24 +2705,24 @@ func _ai_turn() -> void:
 			_ai_move(estack, Vector2i(act["cell"]), dist_map)
 			# Fernkaempfer mit leerem Koecher kassieren hier den korrekten
 			# Nahkampfabzug.
-			_set_action("Gegnerischer %s greift %s an: %s" % [atk_s,
+			_set_action("%s %s greift %s an: %s" % [who, atk_s,
 				UnitType.name_of(String(foe["type"])), _melee_exchange(estack, foe)])
 		"hold":
-			_set_action("Gegnerischer %s hält die Stellung." % atk_s)
+			_set_action("%s %s hält die Stellung." % [who, atk_s])
 		_:
 			var to: Vector2i = act.get("cell", epos)
 			if String(act["do"]) == "march":
-				to = _march_step(epos, foe, spd, uid)
+				to = _march_step(epos, foe, spd, uid, side)
 			_ai_move(estack, to, dist_map)
-			_set_action(("Gegnerischer %s zieht weiter." if to != epos
-				else "Gegnerischer %s wartet ab.") % atk_s)
+			_set_action(("%s %s zieht weiter." if to != epos
+				else "%s %s wartet ab.") % [who, atk_s])
 
 	var acted_idx: int = _acting_idx()
 	_rebuild_order()
 	if _check_end(): return
 	# Extrazug aus guter Moral: derselbe Stack zieht direkt nochmal.
 	# Mehr als eine Wiederholung ist unmoeglich (morale_extra_used).
-	if _claim_morale_extra(1, acted_idx):
+	if _claim_morale_extra(side, acted_idx):
 		_ai_turn()
 		return
 	_advance()
@@ -2646,7 +2734,7 @@ func _ai_move(estack: Dictionary, to: Vector2i, dist_map: Dictionary) -> void:
 		return
 	# Anmarsch-Distanz merken (Jousting-Bonus).
 	estack["tiles_moved"] = int(dist_map.get(to, 0))
-	Vfx.moved(_fx, from, to, String(estack["type"]), 1, _animated(String(estack["type"])))
+	Vfx.moved(_fx, from, to, String(estack["type"]), int(estack["side"]), _animated(String(estack["type"])))
 	estack["pos"] = to
 
 
@@ -2679,7 +2767,7 @@ func _ai_shoot(estack: Dictionary, target: Dictionary) -> void:
 	var shot_txt: String = "%d Schaden, %s" % [dmg, _fallen(killed)]
 	if fired > 1:
 		shot_txt = "%d Schüsse, %s" % [fired, shot_txt]
-	_set_action("Gegnerischer %s beschießt %s: %s%s%s" % [UnitType.name_of(uid),
+	_set_action("%s %s beschießt %s: %s%s%s" % ["Gegnerischer" if int(estack["side"]) == 1 else "Dein", UnitType.name_of(uid),
 		UnitType.name_of(String(target["type"])), shot_txt, suffix, extra])
 
 
@@ -2721,15 +2809,16 @@ func _expected_hit(attacker: Dictionary, defender: Dictionary, melee_penalty: bo
 #
 # Drei Versuche: zum Wunschziel, zu irgendeinem Gegner, und zuletzt durch
 # die eigenen Leute hindurch (wer hinten steht, rueckt auf statt zu warten).
-func _march_step(epos: Vector2i, goal: Dictionary, spd: int, uid: String) -> Vector2i:
+func _march_step(epos: Vector2i, goal: Dictionary, spd: int, uid: String,
+		side: int = 1) -> Vector2i:
 	if spd <= 0:
 		return epos
 	var foes: Array = []
 	var friends: Array = []
-	for s in _p_stacks:
+	for s in (_p_stacks if side == 1 else _e_stacks):
 		if int(s["count"]) > 0:
 			foes.append(Vector2i(s["pos"]))
-	for s in _e_stacks:
+	for s in (_e_stacks if side == 1 else _p_stacks):
 		if int(s["count"]) > 0 and Vector2i(s["pos"]) != epos:
 			friends.append(Vector2i(s["pos"]))
 	var flying: bool = Abil.ignores_obstacles(uid)
@@ -2982,7 +3071,7 @@ func _check_end() -> bool:
 	res["rounds"] = _round
 	# Den letzten Schlag noch zeigen (It. 107): bisher ging der Kampfschirm im
 	# selben Bild zu, in dem er fiel. Ohne Effekte (Tests) bleibt es sofort.
-	if fx_speed > 0.0 and Vfx.busy_time_left(_fx) > 0.0:
+	if fx_speed > 0.0 and not _auto and Vfx.busy_time_left(_fx) > 0.0:
 		_end_result = res
 		_end_wait = Vfx.busy_time_left(_fx) + END_PAUSE
 	else:
@@ -3045,6 +3134,7 @@ func _refresh_surrender_button() -> void:
 		return
 	_surrender_btn.visible = _allow_surrender
 	_surrender_btn.text = "Kapitulieren\n%d G" % _surrender_cost
+	_refresh_auto_button()
 
 
 func _on_flee() -> void:

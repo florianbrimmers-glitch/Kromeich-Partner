@@ -190,8 +190,10 @@ func _test_stronger_heroes() -> void:
 	wm._objects.append({"pos": Vector2i(7, 2), "kind": wm.OBJECT_TREASURE, "gold": 100})
 	_check(wm._ai_walls(0).has(Vector2i(4, 2)), "ein staerkerer Spielerheld wird gemieden")
 	var a: Callable = wm._enemy_march(0)
-	_check(not wm._enemy_attacks and eh.position != Vector2i(2, 2),
-		"er laeuft um ihn herum (%s)" % eh.position)
+	# Seit It. 114 laeuft er ihm auch nicht mehr vor die Fuesse: die Truhe
+	# liegt dort, wo ihn der Staerkere morgen einholt.
+	_check(not wm._enemy_attacks and eh.position != Vector2i(7, 2),
+		"und er holt keine Truhe unter dessen Augen (%s)" % eh.position)
 	eh.position = Vector2i(2, 2)
 	wm._hero.army = {"ork_ogre": 1}
 	eh.army = {"ork_goblin": 40}

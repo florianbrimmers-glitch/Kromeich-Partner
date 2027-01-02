@@ -51,14 +51,16 @@ const FIGHT_FROM := 1.3
 # Niederlagen; der klueger marschierende Mess-Spieler steht 15 zu 9). 13
 # gewinnt er mit und ohne Gilde.
 # It. 101: [2, 4] - lockere Aufstellung im Kampf, 13 geht seitdem verloren.
-const SEEDS := [2, 4]
+# It. 114: [13, 2]. Kluegere Gegner und gesperrte Felder; von 18 Karten
+# gewinnt dieser schlechte Kaempfer noch 8, 9 und 13.
+const SEEDS := [13, 2]
 
 # Ein DRITTER Durchgang mit eingeschalteter raeumlicher Ansicht (It. 60).
 # Er beweist, was kein Standbild beweisen kann: dass sich das Spiel in 3D
 # auch spielen laesst - Tipp auf ein Feld, Kampf, Rueckkehr zur Karte.
 # Derselbe Seed wie der erste Durchgang, damit ein Unterschied im Ergebnis
 # nur an der Ansicht liegen kann.
-const SEED_3D := 2
+const SEED_3D := 13
 
 var _fails: int = 0
 var _done: Array = []

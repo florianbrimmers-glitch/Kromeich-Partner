@@ -235,6 +235,6 @@ func _on_faction_chosen(fid: int) -> void:
 			seed_val = 42
 	var sm := get_node_or_null(^"/root/SaveManager")
 	if sm != null:
-		sm.pending_new_game = {"seed": seed_val, "faction": fid}
+		sm.pending_new_game = {"seed": seed_val, "faction": fid, "random": not txt.is_valid_int()}
 	get_tree().change_scene_to_file.call_deferred("res://scenes/WorldMap.tscn")
 

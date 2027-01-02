@@ -303,6 +303,8 @@ const MINE_YIELD := {"gold": MINE_GOLD_PER_TURN, "wood": 2, "ore": 2,
 const HOME_MINES := ["wood", "ore"]
 const HOME_MINE_MIN := 3
 const HOME_MINE_REACH := [6, 9, 14]
+# Naeher als das soll sie liegen: ein Tagesmarsch.
+const HOME_MINE_NEAR := 9
 # Tint-Farben fuer Haufen-Sprites und UI-Akzente je Ressource.
 const RESOURCE_COLORS := {
 	"gold": Color(1.0, 0.85, 0.3), "wood": Color(0.65, 0.45, 0.25),
@@ -413,6 +415,23 @@ const CITY_ALARM_RADIUS := 10
 # Stadtwache der KI (It. 96): je Stadt so viel Prozent vom Goldwert ihres
 # Helden. Sie kauft sie wie der Spieler aus der Ferne in die Garnison.
 const AI_GUARD_PCT := 25
+# --- Kluegere Gegner (It. 114) ---
+# Aus der ersten Partie mit Protokoll: 13 gefallene Helden, der letzte mit zwei
+# Skeletten. Ein neuer kostete alles Gold, lief sofort los, und solange keiner
+# da war, kaufte die KI gar nichts. KEIN Extra-Gold - nur andere Entscheidungen.
+#
+# AI_HOME_FORCE: ohne Held kauft sie zuerst Truppen in ihre beste Stadt, bis
+#   dort so viel Goldwert steht, erst danach spart sie auf einen neuen Helden.
+# AI_MUSTER_*: ein neu angeworbener Held bleibt in der Stadt, bis er halb so
+#   stark ist wie der staerkste Gegner, den er kennt - hoechstens so viele Tage.
+# AI_FEAR_PCT: so viel staerker muss jemand sein, damit sie ihm ausweicht.
+#   Sie zieht sich nur IN EINE STADT zurueck, nie in den Nebel: niemand soll
+#   einem fliehenden Rest hinterherlaufen.
+const AI_HOME_FORCE := 2500
+const AI_MUSTER_PCT := 50
+const AI_MUSTER_MIN := 1500
+const AI_MUSTER_DAYS := 7
+const AI_FEAR_PCT := 30
 # So lange lassen die Gegner einander in Ruhe. Ganz ohne Frist rieben sie
 # sich in Woche 1 gegenseitig auf; mit 21 Tagen (It. 96) sah man sie nie
 # kaempfen. Jetzt eine Woche, wie die Schonfrist des Spielers (It. 99).
@@ -801,6 +820,12 @@ func _ready() -> void:
 		var ng: Dictionary = sm.pending_new_game
 		sm.pending_new_game = {}
 		_start(int(ng.get("seed", _seed)), int(ng.get("faction", -1)))
+		# Gemessen: auf einer von 600 Karten schliessen Staedte einander ein.
+		# Eine zufaellige Partie nimmt dann einfach die naechste.
+		for _k in range(5):
+			if not bool(ng.get("random", false)) or not _city_cut_off():
+				break
+			_start(_seed + 1, int(ng.get("faction", -1)))
 		_log_new_game()
 		return
 	_start(_seed)
@@ -1315,7 +1340,10 @@ func _start(seed_value: int, requested_faction: int = -1, ridges: bool = true) -
 	# Tore, Passwaechter und Schluesselmeister (It. 82).
 	_place_pass_content(passes, seed_value)
 	_link_land(tiles)
+	# Erst Platz schaffen, dann die Startminen dorthin, wo sie nichts sperren.
+	_open_ways()
 	_place_home_mines(seed_value)
+	_open_ways()
 
 	_turn_number = 0
 	_init_fog_arrays()
@@ -1437,7 +1465,11 @@ func _place_pass_content(passes: Array, seed_value: int) -> void:
 # haengen zusammen, ohne Grenztor. Laeuft als LETZTES, nach allem Wuerfeln -
 # so stehen auf jeder Karte dieselben Dinge an derselben Stelle wie vorher,
 # und alte Spielstaende bekommen nur Furten dazu.
-func _link_land(tiles: Array) -> void:
+#
+# `around` (It. 113): ein zweiter Lauf, seit Staedte und Gebaeude sperren.
+# Gebaeude sind da schon zur Seite gerueckt (_clear_ways); wo das nicht
+# reicht, kommt neben dem Hindernis ein Weg dazu.
+func _link_land(tiles: Array, around: bool = false) -> void:
 	var must: Array = []
 	for c in _cities:
 		must.append(Vector2i(c["pos"]))
@@ -1452,7 +1484,274 @@ func _link_land(tiles: Array) -> void:
 		must.append(Vector2i(m["pos"]))
 	var closed: Dictionary = _ridge_cells.duplicate()
 	closed.merge(_gate_map())
-	MapLink.connect_all(tiles, MAP_WIDTH, MAP_HEIGHT, must, closed)
+	var solid: Dictionary = {}
+	if around:
+		solid = _fixed_cells()
+		must.push_front(_hub(solid))
+		# Verstopft eine Stadt den Ausgang eines Tals, darf der Riegel an ihr
+		# ein Feld hergeben. Er ist zwei dick, offen ist er damit nicht.
+		for c in _cities:
+			for d in MapLink.DIRS:
+				var side: Vector2i = Vector2i(c["pos"]) + (d as Vector2i)
+				if _ridge_cells.has(side):
+					closed.erase(side)
+		# Steht eine Stadt genau vor einem Pass, darf er seitlich ein Feld
+		# breiter werden. Am Waechter oder Tor kommt man trotzdem nicht vorbei:
+		# die andere Haelfte des Riegels bleibt zu.
+		for ps in (_map.get("passes", []) as Array):
+			for k in range(2):
+				var pt: Vector2i = Vector2i((ps["tiles"] as Array)[k])
+				var out: Vector2i = Vector2i(0, k * 2 - 1)
+				if _city_at(pt + out) >= 0:
+					closed.erase(pt + Vector2i(1, 0))
+					closed.erase(pt + Vector2i(-1, 0))
+				elif _city_at(pt + out * 2) >= 0:
+					closed.erase(pt + out + Vector2i(1, 0))
+					closed.erase(pt + out + Vector2i(-1, 0))
+	# Die geoeffneten Felder merkt sich `ways` (Feld -> Gelaende vorher), und sie
+	# kommen in den Spielstand: beim Laden wird die Karte ohne die gewaehlte
+	# Startstadt neu gebaut und oeffnete sonst andere. Bis It. 113 war deshalb
+	# auf etwa jeder zehnten Karte nach dem Laden ein Feld Gebirge, das vorher
+	# begehbar war.
+	var before: Array = tiles.duplicate()
+	var ways: Dictionary = _map.get("ways", {})
+	for c in MapLink.connect_all(tiles, MAP_WIDTH, MAP_HEIGHT, must, closed, solid):
+		var i: int = c.y * MAP_WIDTH + c.x
+		_ridge_cells.erase(c)
+		if not ways.has(i):
+			ways[i] = int(before[i])
+	_map["ways"] = ways
+
+
+# Gebaeude zur Seite, Wege daneben (It. 113). Mehrmals: ein neuer Weg schafft
+# auch neuen Platz zum Ausweichen.
+func _open_ways() -> void:
+	var tiles: Array = _map["tiles"]
+	for _k in range(5):
+		if _clear_ways():
+			return
+		_link_land(tiles, true)
+	# Auf einer von hundert Karten ist alles so zugestellt, dass kein Platz zum
+	# Ausweichen bleibt: dann verschwindet, was im Weg steht.
+	for _k in range(20):
+		var fixed: Dictionary = _fixed_cells()
+		var hub: Vector2i = _hub(fixed)
+		var cut: Array = _cut_off(_dijkstra(hub, false, 0, {}, fixed))
+		var gone: bool = false
+		for p in _buildings_between(hub, cut, fixed) + cut:
+			var oi: int = _object_at(p)
+			if oi >= 0 and not [OBJECT_KEYMASTER, OBJECT_PORTAL].has(int(_objects[oi]["kind"])):
+				_objects.remove_at(oi)
+				gone = true
+				break
+		if not gone:
+			return
+
+
+# Nach dem Laden: eigene Wege zurueck, die des Spielstands hinein.
+# null = Spielstand von vor It. 113: die eigenen behalten, Gebaeude ruecken.
+func _restore_ways(saved: Variant) -> void:
+	if saved == null:
+		_open_ways()
+		return
+	var tiles: Array = _map["tiles"]
+	var mine: Dictionary = _map.get("ways", {})
+	for i in mine.keys():
+		tiles[i] = mine[i]
+	_map["ways"] = {}
+	for iv in saved:
+		var i: int = int(iv)
+		if not Move.is_passable(int(tiles[i])):
+			_map["ways"][i] = int(tiles[i])
+			tiles[i] = MapLink.SAND if int(tiles[i]) == MapLink.WATER else MapLink.GRASS
+	_open_ways()
+
+
+# Staedte, Gebaeude und Funde. Nur Monster fehlen: die raeumt man weg, und
+# manche SOLLEN etwas bewachen. Funde zaehlen mit, obwohl man sie aufsammeln
+# koennte - sonst war der Held am ersten Tag von Truhen eingemauert.
+func _fixed_cells() -> Dictionary:
+	var out: Dictionary = {}
+	for c in _cities:
+		out[Vector2i(c["pos"])] = true
+	for o in _objects:
+		if int(o["kind"]) != OBJECT_BORDER_GATE:
+			out[Vector2i(o["pos"])] = true
+	return out
+
+
+# Kein Gebaeude darf ein Stueck Karte absperren (It. 113). Gemessen: auf fast
+# der Haelfte der Karten taten es welche, meist vor einem Pass, in einer Ecke
+# oder als Kette ueber Eck. Gesucht wird der Weg, der die WENIGSTEN Gebaeude
+# kreuzt; genau die ruecken auf den naechsten Platz, wo sie nichts
+# versperren. Laeuft auch nach dem Laden: aeltere Spielstaende
+# haben ihre Gebaeude noch an der alten Stelle.
+func _clear_ways() -> bool:
+	if _cities.is_empty():
+		return true
+	for _round in range(300):
+		var fixed: Dictionary = _fixed_cells()
+		var start: Vector2i = _hub(fixed)
+		var seen: Dictionary = _dijkstra(start, false, 0, {}, fixed)
+		var cut: Array = _cut_off(seen)
+		if cut.is_empty():
+			return true
+		var moved: bool = false
+		var between: Array = _buildings_between(start, cut, fixed)
+		if between.is_empty():
+			# Stadt oder Riegel davor: dann zieht das Ziel selbst um.
+			between = cut.filter(func(p: Vector2i) -> bool: return _object_at(p) >= 0)
+		for p in between:
+			var oi: int = _object_at(p)
+			var to: Vector2i = _open_spot(p, _fixed_cells(), seen)
+			if oi >= 0 and to.x >= 0:
+				_objects[oi]["pos"] = to
+				moved = true
+		if not moved:
+			return false
+	return false
+
+
+# Die Gebaeude auf dem Weg zum naechstbesten Ziel aus `cut`. Jedes zaehlt 1,
+# freies Feld 0 - zwei Listen statt Vorrangschlange.
+func _buildings_between(start: Vector2i, cut: Array, fixed: Dictionary) -> Array:
+	var tiles: Array = _map["tiles"]
+	var gates: Dictionary = _gate_map()
+	var goals: Dictionary = {}
+	for c in cut:
+		goals[c] = true
+	var from: Dictionary = {start: start}
+	var now: Array = [start]
+	while not now.is_empty():
+		var later: Array = []
+		while not now.is_empty():
+			var p: Vector2i = now.pop_back()
+			for d in MapLink.DIRS:
+				var q: Vector2i = p + (d as Vector2i)
+				if from.has(q) or q.x < 0 or q.y < 0 or q.x >= MAP_WIDTH or q.y >= MAP_HEIGHT \
+						or gates.has(q) or not Move.is_passable(int(tiles[q.y * MAP_WIDTH + q.x])):
+					continue
+				from[q] = p
+				if goals.has(q):
+					var out: Array = []
+					var cur: Vector2i = p
+					while cur != start:
+						if fixed.has(cur):
+							out.append(cur)
+						cur = from[cur]
+					if not out.is_empty():
+						return out
+				# Durch eine Stadt fuehrt nie ein Weg.
+				if fixed.has(q):
+					if _city_at(q) < 0:
+						later.append(q)
+				else:
+					now.append(q)
+		now = later
+	return []
+
+
+func _city_cut_off() -> bool:
+	var fixed: Dictionary = _fixed_cells()
+	return _cut_off(_dijkstra(_hub(fixed), false, 0, {}, fixed)).any(
+		func(p: Vector2i) -> bool: return _city_at(p) >= 0)
+
+
+# Ein FREIES Feld neben einer Stadt, von dem aus man am weitesten kommt. Nicht
+# die Stadt selbst: steht sie im Engpass, saehe von ihr aus beides offen aus.
+func _hub(fixed: Dictionary) -> Vector2i:
+	var best: Vector2i = Vector2i(_cities[0]["pos"])
+	var most: int = -1
+	for c in _cities:
+		for d in MapLink.DIRS:
+			var q: Vector2i = Vector2i(c["pos"]) + (d as Vector2i)
+			if not _walkable(q, fixed) or _gate_map().has(q):
+				continue
+			var n: int = _dijkstra(q, false, 0, {}, fixed).size()
+			if n > most:
+				most = n
+				best = q
+		if most > MAP_WIDTH * MAP_HEIGHT / 3:
+			break
+	return best
+
+
+# Was von `seen` aus nicht zu erreichen ist, aber muss.
+func _cut_off(seen: Dictionary) -> Array:
+	var out: Array = []
+	for c in _cities:
+		if not seen.has(Vector2i(c["pos"])):
+			out.append(Vector2i(c["pos"]))
+	for o in _objects:
+		if int(o["kind"]) != OBJECT_BORDER_GATE and not seen.has(Vector2i(o["pos"])):
+			out.append(Vector2i(o["pos"]))
+	for m in _monsters:
+		if not seen.has(Vector2i(m["pos"])):
+			out.append(Vector2i(m["pos"]))
+	return out
+
+
+# Naechstes Feld, auf dem ein Gebaeude nichts versperrt - lieber eines mit
+# viel Platz drumherum. Nur im erreichbaren Teil (`seen`): so ist jeder Umzug
+# ein Fortschritt, und die Suche endet.
+func _open_spot(from: Vector2i, fixed: Dictionary, seen: Dictionary) -> Vector2i:
+	var taken: Dictionary = _solid_cells()
+	var rest: Dictionary = fixed.duplicate()
+	rest.erase(from)
+	var tiles: Array = _map["tiles"]
+	var best := Vector2i(-1, -1)
+	var best_v: int = 1 << 30
+	for y in range(MAP_HEIGHT):
+		for x in range(MAP_WIDTH):
+			var p := Vector2i(x, y)
+			var t: int = int(tiles[y * MAP_WIDTH + x])
+			var d: int = absi(x - from.x) + absi(y - from.y)
+			if d == 0 or d * 2 >= best_v or (t != MapGen.TILE_GRASS and t != MapGen.TILE_FOREST) \
+					or _pass_tiles.has(p) or taken.has(p) or not seen.has(p):
+				continue
+			var tight: int = _tightness(p, rest)
+			if tight >= 0 and d * 2 + tight < best_v:
+				best = p
+				best_v = d * 2 + tight
+	return best
+
+
+const RING := [Vector2i(0, -1), Vector2i(1, -1), Vector2i(1, 0), Vector2i(1, 1),
+	Vector2i(0, 1), Vector2i(-1, 1), Vector2i(-1, 0), Vector2i(-1, -1)]
+
+
+# Wie viele der acht Nachbarfelder sind zu? -1 = ein Gebaeude hier wuerde
+# etwas abtrennen. Regel: die freien Felder ringsum haengen in EINEM Stueck
+# zusammen, und kein Nachbargebaeude verliert seinen letzten Zugang.
+func _tightness(p: Vector2i, fixed: Dictionary) -> int:
+	var open: Array = []
+	for d in RING:
+		open.append(_walkable(p + (d as Vector2i), fixed))
+	var parts: int = 0
+	for k in range(8):
+		# Ein Stueck beginnt, wo ein freies Feld auf ein gesperrtes folgt;
+		# Ecken allein zaehlen nicht, ueber sie fuehrt kein Schritt zu `p`.
+		if open[k] and not open[(k + 7) % 8] and (k % 2 == 0 or open[(k + 1) % 8]):
+			parts += 1
+	if parts > 1 or not (open[0] or open[2] or open[4] or open[6]):
+		return -1
+	for k in range(0, 8, 2):
+		var q: Vector2i = p + (RING[k] as Vector2i)
+		if not fixed.has(q):
+			continue
+		var ways: int = 0
+		for d in MapLink.DIRS:
+			if q + (d as Vector2i) != p and _walkable(q + (d as Vector2i), fixed):
+				ways += 1
+		if ways == 0:
+			return -1
+	return open.count(false)
+
+
+func _walkable(q: Vector2i, fixed: Dictionary) -> bool:
+	return q.x >= 0 and q.y >= 0 and q.x < MAP_WIDTH and q.y < MAP_HEIGHT \
+		and not fixed.has(q) and Move.is_passable(int((_map["tiles"] as Array)[q.y * MAP_WIDTH + q.x]))
+
 
 
 # Saegewerk und Erzgrube vor JEDER Startburg (It. 99), wie in Heroes. Bis
@@ -1490,15 +1789,49 @@ func _place_home_mines(seed_value: int) -> void:
 						break
 				if not spots.is_empty():
 					break
-			if spots.is_empty():
-				continue
 			spots.sort()
+			var at := Vector2i(-1, -1)
+			if not spots.is_empty():
+				at = spots[rr.next_int(0, spots.size() - 1)]
+			if at.x < 0 or int(past.get(at, 99)) > HOME_MINE_NEAR:
+				# Alles zugestellt (It. 113): die Mine nimmt den Platz eines
+				# Fundes in der Naehe, der zieht um. Wo schon etwas stand,
+				# versperrt sie nichts Neues.
+				var swap: Vector2i = _make_room(past)
+				if swap.x >= 0:
+					at = swap
+			if at.x < 0:
+				continue
 			_objects.append({
-				"pos": spots[rr.next_int(0, spots.size() - 1)],
+				"pos": at,
 				"kind": OBJECT_MINE, "owner": OWNER_NEUTRAL,
 				"guard": 0, "guard_unit": "",
 				"gold": int(MINE_YIELD[res]), "resource": String(res), "amount": 0,
 			})
+
+
+# Raeumt den naechsten Fund, der einer Startburg im Weg liegt, und gibt dessen
+# Platz zurueck.
+func _make_room(steps: Dictionary) -> Vector2i:
+	var best: int = -1
+	var best_d: int = HOME_MINE_NEAR + 1
+	for i in range(_objects.size()):
+		var d: int = int(steps.get(Vector2i(_objects[i]["pos"]), 99))
+		var k: int = int(_objects[i]["kind"])
+		if d >= HOME_MINE_MIN and d < best_d and (k == OBJECT_PILE or k == OBJECT_TREASURE \
+				or k == OBJECT_CAMPFIRE):
+			best = i
+			best_d = d
+	if best < 0:
+		return Vector2i(-1, -1)
+	var at: Vector2i = Vector2i(_objects[best]["pos"])
+	var fixed: Dictionary = _fixed_cells()
+	var to: Vector2i = _open_spot(at, fixed, _dijkstra(_hub(fixed), false, 0, {}, fixed))
+	if to.x >= 0:
+		_objects[best]["pos"] = to
+	else:
+		_objects.remove_at(best)
+	return at
 
 
 # Schritte zu Fuss (ohne Gelaendekosten) von einem Feld aus.
@@ -1521,6 +1854,8 @@ func _steps_from(start: Vector2i, tiles: Array, closed: Dictionary) -> Dictionar
 func _mine_fits(cell: Vector2i, tiles: Array, rough: bool = false) -> bool:
 	var t: int = int(tiles[cell.y * MAP_WIDTH + cell.x])
 	if (t != 0 and t != 1 and not rough) or _pass_tiles.has(cell):
+		return false
+	if _tightness(cell, _fixed_cells()) < 0:
 		return false
 	for o in _objects:
 		var op: Vector2i = o["pos"]
@@ -1559,7 +1894,8 @@ func _recompute_costs() -> void:
 		_costs = {}
 		_plan_refresh()
 		return
-	_costs = _dijkstra(_hero.position, true, Skills.pathfinding_tier(_hero.skills))
+	_costs = _dijkstra(_hero.position, true, Skills.pathfinding_tier(_hero.skills),
+		{}, _solid_cells(true))
 	_plan_refresh()
 
 
@@ -1740,14 +2076,41 @@ func _ai_ring_color(owner_id: int) -> Color:
 	return Color(0.85, 0.15, 0.15)
 
 
+# EIN FELD, EINE SACHE (It. 113, Wunsch des Nutzers). Auf jedem dieser Felder
+# steht etwas: Stadt, Gebaeude, Fund, Monster oder Held. Man kann hingehen -
+# und kaempft, besucht oder nimmt es -, aber nicht hindurch. So sperrt ein
+# Held einen Pass. Grenztore sind Durchgaenge und fehlen hier.
+#
+# Gilt fuer den Spieler und die Gegner gleich. `seen_only`: Gegner im Nebel
+# zaehlen nicht - sonst verriete ein Umweg, wo sie stehen. Trifft man auf so
+# einen, haelt der Held davor an (_walk_to).
+func _solid_cells(seen_only: bool = false) -> Dictionary:
+	var out: Dictionary = {}
+	for c in _cities:
+		out[Vector2i(c["pos"])] = true
+	for o in _objects:
+		if int(o["kind"]) != OBJECT_BORDER_GATE:
+			out[Vector2i(o["pos"])] = true
+	for m in _monsters:
+		out[Vector2i(m["pos"])] = true
+	for h in _heroes:
+		out[(h as Hero).position] = true
+	for e in _enemies:
+		var eh: Hero = e["hero"] as Hero
+		if eh != null and (not seen_only or _fog_get(_fog_player, eh.position) == FOG_VISIBLE):
+			out[eh.position] = true
+	return out
+
+
 func _dijkstra(start: Vector2i, monsters_block: bool,
-		pathfinding_tier: int = 0, walls: Dictionary = {}) -> Dictionary:
+		pathfinding_tier: int = 0, walls: Dictionary = {},
+		solid: Dictionary = {}) -> Dictionary:
 	# Dijkstra inline: static-Calls auf class_name Pathfinder liefern
 	# im Android-Export leere Dicts zurueck (gleiches Problem wie bei
 	# MapGen). Also hier direkt gerechnet.
-	# monsters_block: wenn true (Spielerheld), blockieren Monster das
-	# Durchlaufen. Fuer die Gegner-KI lassen wir das weg, damit der
-	# Gegner nicht von Monstern eingekesselt wird (vereinfachtes AI).
+	# monsters_block: der Spielerheld - seine Schluessel oeffnen Grenztore,
+	# die KI hat keine. `walls`: gar nicht betretbar. `solid`: Ziel ja,
+	# Zwischenstation nein (_solid_cells).
 	var tiles: Array = _map["tiles"]
 	var costs: Dictionary = {}
 	costs[start] = 0
@@ -1776,11 +2139,9 @@ func _dijkstra(start: Vector2i, monsters_block: bool,
 		var cur: Vector2i = open[best_idx]
 		open.remove_at(best_idx)
 		var cur_cost: int = int(costs[cur])
-		# Monster blockieren Durchlaufen: Feld ist erreichbar (bereits in
-		# costs eingetragen), aber wir expandieren die Nachbarn nicht.
-		# Start hat nie ein Monster drauf. Gegner-KI ignoriert Monster,
-		# damit sie nicht eingekesselt wird.
-		if monsters_block and cur != start and _monster_at(cur) >= 0:
+		# Besetztes Feld: erreichbar (steht schon in costs), aber hier ist
+		# der Weg zu Ende.
+		if cur != start and (solid.has(cur) or (monsters_block and _monster_at(cur) >= 0)):
 			continue
 		for di in range(4):
 			var d: Vector2i = dir_e
@@ -3119,6 +3480,7 @@ func _handle_tap(pos: Vector2) -> void:
 			var tiles: Array = _map["tiles"]
 			var tt: int = int(tiles[target.y * MAP_WIDTH + target.x])
 			_set_status("Unerforscht" if _fog_get(_fog_player, target) == FOG_HIDDEN
+				else "Der Weg ist versperrt" if Move.is_passable(tt)
 				else "%s - kein Weg" % _terrain_name(tt))
 		return
 	var cost: int = int(_costs[target])
@@ -3608,18 +3970,11 @@ func _plan_refresh() -> void:
 	if t != _hero.position and _costs.has(t):
 		var tier: int = Skills.pathfinding_tier(_hero.skills)
 		_plan_path = Move.path_from_costs(_costs, _hero.position, t,
-			_map["tiles"], MAP_WIDTH, tier, _monster_cells())
+			_map["tiles"], MAP_WIDTH, tier, _solid_cells(true))
 		_plan_days = Move.days_along(_plan_path, _map["tiles"], MAP_WIDTH,
 			tier, _hero.mp, _hero.max_mp)
 	if _plan_path.is_empty():
 		_plans.erase(_hero.get_instance_id())
-
-
-func _monster_cells() -> Dictionary:
-	var out: Dictionary = {}
-	for m in _monsters:
-		out[Vector2i((m as Dictionary)["pos"])] = true
-	return out
 
 
 # Ein Tagesmarsch auf ein fernes Ziel: das letzte LEERE Feld, das heute noch
@@ -3628,8 +3983,7 @@ func _monster_cells() -> Dictionary:
 func _walk_today() -> void:
 	for i in range(_plan_path.size() - 1, 0, -1):
 		var c: Vector2i = _plan_path[i]
-		if int(_plan_days[i]) > 0 or _object_at(c) >= 0 or _city_at(c) >= 0 \
-				or _hero_index_at(c) >= 0 or _ai_index_at(c) >= 0:
+		if int(_plan_days[i]) > 0 or _solid_cells(true).has(c):
 			continue
 		_walk_to(c, false, _arrive.bind(c, int(_costs[c]), -1))
 		return
@@ -3729,9 +4083,17 @@ func _draw_plan() -> void:
 
 func _walk_to(target: Vector2i, fights: bool, then: Callable) -> void:
 	_hide_info()
-	var blocked: Dictionary = _monster_cells()
 	var path: Array = Move.path_from_costs(_costs, _hero.position, target,
-		_map["tiles"], MAP_WIDTH, Skills.pathfinding_tier(_hero.skills), blocked)
+		_map["tiles"], MAP_WIDTH, Skills.pathfinding_tier(_hero.skills), _solid_cells(true))
+	# Ein Gegner, den der Nebel verdeckte, steht mitten im Weg: davor anhalten.
+	for i in range(1, path.size() - 1):
+		if _ai_index_at(path[i]) >= 0:
+			var stop: Vector2i = path[i - 1]
+			_recompute_fog_player()
+			_set_status("Ein Gegner versperrt den Weg")
+			if i > 1:
+				_walk_to(stop, false, _arrive.bind(stop, int(_costs[stop]), -1))
+			return
 	if path.size() < 2:
 		then.call()
 		return
@@ -4324,7 +4686,9 @@ func _retreat_hero(h: Hero, keep_army: bool, survivors: Dictionary) -> bool:
 	if ci < 0:
 		return false
 	h.army = survivors.duplicate() if keep_army else {}
-	h.position = Vector2i(_cities[ci]["pos"])
+	var at: Vector2i = Vector2i(_cities[ci]["pos"])
+	var there: int = _hero_index_at(at)
+	h.position = at if there < 0 or _heroes[there] == h else _gate_spot(at)
 	h.mp = 0
 	# PFLICHT nach jeder Positionsaenderung eines eigenen Helden: Nebel und
 	# Reichweite. Der Held steht jetzt woanders, und ohne das zeigt die
@@ -6746,8 +7110,8 @@ func _gate_spot(p: Vector2i) -> Vector2i:
 		if q.x < 0 or q.y < 0 or q.x >= MAP_WIDTH or q.y >= MAP_HEIGHT:
 			continue
 		var t: int = int(_map["tiles"][q.y * MAP_WIDTH + q.x])
-		if t == MapGen.TILE_FOREST or not Move.is_passable(t) or _hero_index_at(q) >= 0 \
-				or _object_at(q) >= 0 or _monster_at(q) >= 0 or _city_at(q) >= 0:
+		if t == MapGen.TILE_FOREST or not Move.is_passable(t) or _solid_cells().has(q) \
+				or _object_at(q) >= 0:
 			continue
 		return q
 	return _free_spot_near(p)
@@ -6762,8 +7126,7 @@ func _free_spot_near(p: Vector2i) -> Vector2i:
 			continue
 		if not Move.is_passable(int(tiles[q.y * MAP_WIDTH + q.x])):
 			continue
-		if _hero_index_at(q) >= 0 or _object_at(q) >= 0 or _monster_at(q) >= 0 \
-				or _city_at(q) >= 0:
+		if _solid_cells().has(q) or _object_at(q) >= 0:
 			continue
 		return q
 	return p
@@ -7424,7 +7787,13 @@ func _enemy_economy_for(idx: int) -> void:
 			else:
 				purse.add(eres, int(obj["gold"]))
 	purse.add("gold", owned * CITY_INCOME + markt * INCOME_MARKT + e_mine_income)
+	_ai_homeless(idx, owned)
+	eh = e["hero"] as Hero
 	if eh == null:
+		if owned == 0:
+			return
+		_ai_trade(oid, purse, AI_KEEP_RAW)
+		_ai_hold_home(oid, purse)
 		eh = _ai_hire_hero(e)
 		if eh == null:
 			return
@@ -7437,6 +7806,145 @@ func _enemy_economy_for(idx: int) -> void:
 		eh.mana = Spells.max_mana(int(eh.knowledge))
 	_recalc_max_mp_of(eh, oid)
 	_ai_spend(idx)
+
+
+# Ohne Stadt laeuft fuer einen Gegner dieselbe Frist wie fuer den Spieler
+# (It. 114). Danach geben seine Leute auf - vorher musste man den letzten
+# Helden irgendwo auf der Karte suchen.
+func _ai_homeless(idx: int, owned: int) -> void:
+	var e: Dictionary = _enemies[idx]
+	if owned > 0 or e["hero"] == null:
+		e["no_city_since"] = -1
+		return
+	if int(e.get("no_city_since", -1)) < 0:
+		e["no_city_since"] = _turn_number
+	elif _turn_number - int(e["no_city_since"]) >= LOSS_GRACE_DAYS:
+		_ai_hero_falls(idx)
+		_turn_rumor = "%s gibt auf: %d Tage ohne Stadt." % [
+			FACTION_NAMES[int(e["primary_faction"])], LOSS_GRACE_DAYS]
+
+
+# Die Stadt, die am meisten Truppen hat oder hergibt.
+func _ai_best_city(oid: int) -> Dictionary:
+	var best: Dictionary = {}
+	var most: int = -1
+	for c in _cities:
+		if int(c["owner"]) != oid:
+			continue
+		var worth: int = _threat_gold(c.get("garrison_army", {}) as Dictionary)
+		var pools: Dictionary = c.get("pools", {}) as Dictionary
+		for uid in pools.keys():
+			if (c["buildings"] as Array).has(UnitType.building_for(String(uid))):
+				worth += UnitType.cost_of(String(uid)) * int(pools[uid])
+		if worth > most:
+			most = worth
+			best = c
+	return best
+
+
+# Kein Held da: die beste Stadt bewaffnen (It. 114). Diese Truppen uebernimmt
+# der naechste Held - und bis dahin steht dort etwas, das sich wehrt.
+func _ai_hold_home(oid: int, purse: Wallet) -> void:
+	var home: Dictionary = _ai_best_city(oid)
+	if home.is_empty():
+		return
+	for bid in ["kaserne", "markt", "schmiede"]:
+		var bdef: Dictionary = _building_by_id(bid)
+		var bl: Array = home["buildings"]
+		if bl.has(bid) or not purse.can_afford(bdef["cost"]) \
+				or (bid == "schmiede" and _ai_unsold(oid) > 0):
+			continue
+		if _requires_list(bdef).all(func(r) -> bool: return bl.has(r)):
+			bl.append(bid)
+			_prime_pool_for_building(home, bid)
+			purse.pay(bdef["cost"])
+	_ai_arm_city(home, purse, AI_HOME_FORCE)
+
+
+# Truppen aus dem Vorrat dieser Stadt in ihre Garnison, teure zuerst, bis sie
+# `want` Goldwert hat.
+func _ai_arm_city(c: Dictionary, purse: Wallet, want: int) -> void:
+	var gar: Dictionary = c.get("garrison_army", {}) as Dictionary
+	while _threat_gold(gar) < want and _ai_arm_one(c, purse):
+		pass
+
+
+func _ai_arm_one(c: Dictionary, purse: Wallet) -> bool:
+	var gar: Dictionary = c.get("garrison_army", {}) as Dictionary
+	var pools: Dictionary = c.get("pools", {}) as Dictionary
+	var ids: Array = UnitType.recruitable_ids_for_faction(int(c["faction"]))
+	ids.reverse()
+	for uid in ids:
+		var u: String = String(uid)
+		var cost: Dictionary = UnitType.cost_dict_of(u)
+		if int(pools.get(u, 0)) <= 0 or not purse.can_afford(cost) \
+				or not (c["buildings"] as Array).has(UnitType.building_for(u)):
+			continue
+		purse.pay(cost)
+		Garrison.add(gar, u, 1)
+		pools[u] = int(pools[u]) - 1
+		c["garrison_army"] = gar
+		c["pools"] = pools
+		return true
+	return false
+
+
+# Ein neuer Held uebernimmt die Truppen der Stadt - bis auf eine Wache aus
+# den billigsten Leuten.
+func _ai_take_garrison(eh: Hero, city: Dictionary) -> void:
+	var gar: Dictionary = city.get("garrison_army", {}) as Dictionary
+	var ids: Array = gar.keys()
+	ids.sort_custom(func(a, b) -> bool: return UnitType.cost_of(String(a)) > UnitType.cost_of(String(b)))
+	var keep: int = _threat_gold(gar) * AI_GUARD_PCT / 100
+	for uid in ids:
+		var u: String = String(uid)
+		var spare: int = (_threat_gold(gar) - keep) / maxi(1, UnitType.cost_of(u))
+		if spare > 0:
+			Garrison.transfer(gar, eh.army, u, mini(spare, int(gar[u])), Hero.MAX_ARMY_SLOTS)
+	city["garrison_army"] = gar
+
+
+# Sammelt dieser Held noch?
+func _ai_mustering(idx: int) -> bool:
+	var e: Dictionary = _enemies[idx]
+	var eh: Hero = e["hero"] as Hero
+	var until: int = int(e.get("muster_until", -1))
+	if until < 0 or eh == null:
+		return false
+	var ci: int = _city_at(eh.position)
+	var need: int = maxi(AI_MUSTER_MIN,
+		int(e.get("player_last_seen_army", 0)) * AI_MUSTER_PCT / 100)
+	if _turn_number >= until or ci < 0 or int(_cities[ci]["owner"]) != int(e["owner_id"]) \
+			or _hero_power(eh, int(e["owner_id"])) >= need:
+		e["muster_until"] = -1
+		return false
+	return true
+
+
+# Felder, auf denen ihn bis morgen jemand Staerkeres erreicht: Feld -> dessen
+# Kampfkraft. Nur wen er SIEHT.
+func _ai_danger(idx: int, mine: int) -> Dictionary:
+	var out: Dictionary = {}
+	var e: Dictionary = _enemies[idx]
+	var foes: Array = []
+	for h in _heroes:
+		foes.append([h, _hero_power(h as Hero, OWNER_HERO)])
+	if _turn_number >= AI_RIVAL_TRUCE_DAYS:
+		for oi in range(_enemies.size()):
+			if oi != idx and _enemies[oi]["hero"] != null:
+				foes.append([_enemies[oi]["hero"], _hero_power(_enemies[oi]["hero"] as Hero,
+					int(_enemies[oi]["owner_id"]))])
+	var solid: Dictionary = _solid_cells()
+	for f in foes:
+		var fh: Hero = f[0]
+		if int(f[1]) * 100 < mine * (100 + AI_FEAR_PCT) \
+				or _fog_get(e["fog"], fh.position) != FOG_VISIBLE:
+			continue
+		var reach: Dictionary = _dijkstra(fh.position, false, Skills.pathfinding_tier(fh.skills), {}, solid)
+		for cell in reach.keys():
+			if int(reach[cell]) <= int(fh.max_mp):
+				out[cell] = maxi(int(out.get(cell, 0)), int(f[1]))
+	return out
 
 
 # Ausgaben einer KI. Gebaut wird aus der Ferne, wie beim Spieler (It. 96) -
@@ -7454,6 +7962,8 @@ func _ai_spend(idx: int) -> void:
 		if int(c["owner"]) == oid and Vector2i(c["pos"]) == eh.position:
 			current_city = c
 			break
+	if not current_city.is_empty() and int(e.get("muster_until", -1)) >= 0:
+		_ai_take_garrison(eh, current_city)
 	var priority: Array = ["kaserne", "markt", "schmiede", "reiterei", "spaeher", "gilde", "mauer", "zitadelle"]
 	var guard: int = 0
 	var spent: bool = true
@@ -7588,25 +8098,9 @@ func _ai_buy_guards(oid: int, eh: Hero) -> void:
 		for c in _cities:
 			if int(c["owner"]) != oid:
 				continue
-			var gar: Dictionary = c.get("garrison_army", {}) as Dictionary
-			if _threat_gold(gar) >= want:
-				continue
-			var pools: Dictionary = c.get("pools", {}) as Dictionary
-			var ids: Array = UnitType.recruitable_ids_for_faction(int(c["faction"]))
-			ids.reverse()
-			for uid in ids:
-				var u: String = String(uid)
-				var cost: Dictionary = UnitType.cost_dict_of(u)
-				if int(pools.get(u, 0)) <= 0 or not eh.wallet.can_afford(cost) \
-						or not (c["buildings"] as Array).has(UnitType.building_for(u)):
-					continue
-				eh.wallet.pay(cost)
-				Garrison.add(gar, u, 1)
-				pools[u] = int(pools[u]) - 1
-				c["garrison_army"] = gar
-				c["pools"] = pools
+			if _threat_gold(c.get("garrison_army", {}) as Dictionary) < want \
+					and _ai_arm_one(c, eh.wallet):
 				bought = true
-				break
 
 
 # Schatzkammer einer KI ohne Held. Fehlt sie (alter Spielstand), ist sie leer.
@@ -7639,7 +8133,8 @@ func _ai_hire_hero(e: Dictionary) -> Hero:
 		_ai_trade(int(e["owner_id"]), purse, AI_KEEP_BROKE)
 	if not purse.can_afford(HERO_HIRE_COST):
 		return null
-	for c in _cities:
+	var home: Dictionary = _ai_best_city(int(e["owner_id"]))
+	for c in ([home] if not home.is_empty() else []) + _cities:
 		var p: Vector2i = Vector2i(c["pos"])
 		if int(c["owner"]) != int(e["owner_id"]) or _hero_index_at(p) >= 0:
 			continue
@@ -7657,6 +8152,7 @@ func _ai_hire_hero(e: Dictionary) -> Hero:
 		h.mana = Spells.max_mana(int(h.knowledge))
 		e["hero"] = h
 		e["treasury"] = null
+		e["muster_until"] = _turn_number + AI_MUSTER_DAYS
 		GLog.line("KI %s: neuer Held bei %d,%d" % [_log_party(int(e["owner_id"])), p.x, p.y])
 		return h
 	return null
@@ -7686,8 +8182,8 @@ func _provoke(owner_id: int) -> void:
 		_enemies[i]["provoked"] = true
 
 
-# Felder, an denen dieser KI-Held nicht vorbeikommt: zu starke Passwaechter
-# und Helden, gegen die er verloere (It. 94). Vorher kannte nur der einzelne
+# Felder, an denen dieser KI-Held nicht vorbeikommt: zu starke Monster (seit
+# It. 113 alle, vorher nur Passwaechter) und Helden, gegen die er verloere (It. 94). Vorher kannte nur der einzelne
 # Schritt diese Grenzen, die Zielwahl nicht: die KI peilte etwas HINTER dem
 # Waechter an und stand dann bis zum Ende der Partie davor, oder lief in
 # einen staerkeren Rivalen hinein.
@@ -7698,8 +8194,7 @@ func _ai_walls(idx: int) -> Dictionary:
 	var mine: int = _hero_power(_enemies[idx]["hero"] as Hero,
 		int(_enemies[idx]["owner_id"]))
 	for m in _monsters:
-		if bool((m as Dictionary).get("pass_guard", false)) \
-				and not AiPlan.beats(mine, _threat_gold_of_monster(m)):
+		if not AiPlan.beats(mine, _threat_gold_of_monster(m)):
 			out[Vector2i(m["pos"])] = true
 	for oi in range(_enemies.size()):
 		var oh: Hero = _enemies[oi]["hero"] as Hero
@@ -7841,7 +8336,20 @@ func _enemy_march(idx: int, new_day: bool = true) -> Callable:
 	_enemy_trail = [eh.position]
 	var walls: Dictionary = _ai_walls(idx)
 	var path_tier: int = Skills.pathfinding_tier(eh.skills)
-	var ecosts: Dictionary = _dijkstra(eh.position, false, path_tier, walls)
+	# Besetzte Felder wie beim Spieler. Monster und Helden, die sie schlagen
+	# kann, kaempft sie dagegen frei.
+	var solid: Dictionary = _solid_cells()
+	for m in _monsters:
+		if not walls.has(Vector2i(m["pos"])):
+			solid.erase(Vector2i(m["pos"]))
+	for oh_i in _enemies + _heroes:
+		var ohx: Hero = (oh_i if oh_i is Hero else oh_i["hero"]) as Hero
+		if ohx != null and not walls.has(ohx.position) and _city_at(ohx.position) < 0 \
+				and _object_at(ohx.position) < 0:
+			solid.erase(ohx.position)
+	if _ai_mustering(idx):
+		return Callable()
+	var ecosts: Dictionary = _dijkstra(eh.position, false, path_tier, walls, solid)
 	# ZIELWAHL NACH WERT (It. 98): Weg minus Wert, das Kleinste gewinnt. Bis
 	# dahin nahm die KI schlicht das naechste Ziel. Angepeilt wird nur, was
 	# sie schon gesehen hat (Fog-Symmetrie) und auch schlagen kann - gerechnet
@@ -7924,9 +8432,13 @@ func _enemy_march(idx: int, new_day: bool = true) -> Callable:
 		if supply >= maxi(AI_RESUPPLY_GOLD, _threat_gold(eh.army) / 3):
 			cands.append(["home", i, Vector2i(_cities[i]["pos"]),
 				AiPlan.pull("home") * (3 if supply >= _threat_gold(eh.army) else 1)])
+	var danger: Dictionary = _ai_danger(idx, mine)
 	for cand in cands:
 		var cpos: Vector2i = cand[2]
 		if not ecosts.has(cpos) or _fog_get(fog_e, cpos) == FOG_HIDDEN:
+			continue
+		# Nicht dorthin, wo ihn ein Staerkerer morgen einholt.
+		if danger.has(cpos) and String(cand[0]) != "home":
 			continue
 		var score: int = int(ecosts[cpos]) - int(cand[3])
 		if score < best_score:
@@ -7990,6 +8502,23 @@ func _enemy_march(idx: int, new_day: bool = true) -> Callable:
 		target_idx = defend_i
 		target_cost = defend_cost
 		target_pos = defend_pos
+	# Ein Staerkerer ist in Reichweite: heim, hinter die Stadtwache. Von den
+	# Staedten, die er heute noch erreicht, die am besten bewachte.
+	if danger.has(eh.position) and target_kind != "hero" and not on_attack:
+		var safest: int = -1
+		for i in range(_cities.size()):
+			var sp: Vector2i = Vector2i(_cities[i]["pos"])
+			if int(_cities[i]["owner"]) != oid or not ecosts.has(sp) or int(ecosts[sp]) > eh.mp:
+				continue
+			var held_by: int = _threat_gold(_cities[i].get("garrison_army", {}) as Dictionary)
+			if (_cities[i]["buildings"] as Array).has("mauer"):
+				held_by += mine / 3
+			if held_by > safest:
+				safest = held_by
+				target_kind = "defend"
+				target_idx = i
+				target_cost = int(ecosts[sp])
+				target_pos = sp
 	# Fallback-Exploration: nichts bekannt -> naechstgelegenes Hidden-Feld
 	# ansteuern, damit die KI aktiv erkundet und nicht passiv in der
 	# Startzone bleibt.
@@ -7998,7 +8527,7 @@ func _enemy_march(idx: int, new_day: bool = true) -> Callable:
 		var best_ep: Vector2i = eh.position
 		for p in ecosts.keys():
 			var pv: Vector2i = p
-			if _fog_get(fog_e, pv) != FOG_HIDDEN:
+			if _fog_get(fog_e, pv) != FOG_HIDDEN or solid.has(pv) or danger.has(pv):
 				continue
 			var pc: int = int(ecosts[pv])
 			if best_ex < 0 or pc < best_ex:
@@ -8012,64 +8541,35 @@ func _enemy_march(idx: int, new_day: bool = true) -> Callable:
 		target_pos = best_ep
 	if target_cost < 0:
 		return Callable()
-	# Zweite Dijkstra vom Ziel aus, um Schritt-fuer-Schritt den Gradienten
-	# absteigen zu koennen. Einfacher als Pfad-Rekonstruktion.
-	var tcosts: Dictionary = _dijkstra(target_pos, false, path_tier, walls)
-	if not tcosts.has(eh.position):
-		return Callable()
+	# Derselbe Weg, den die Kosten meinen - und wie beim Spieler nie durch ein
+	# besetztes Feld (It. 113).
 	var tiles: Array = _map["tiles"]
-	var guard: int = 0
-	var cap: int = MAP_WIDTH + MAP_HEIGHT + 10
-	while eh.mp > 0 and eh.position != target_pos and guard < cap:
-		guard += 1
-		var cur_val: int = int(tcosts[eh.position])
-		var best_next: Vector2i = eh.position
-		var best_val: int = cur_val
-		var best_step: int = -1
-		var d_e := Vector2i(1, 0)
-		var d_w := Vector2i(-1, 0)
-		var d_s := Vector2i(0, 1)
-		var d_n := Vector2i(0, -1)
-		for di in range(4):
-			var d: Vector2i = d_e
-			if di == 1: d = d_w
-			elif di == 2: d = d_s
-			elif di == 3: d = d_n
-			var np: Vector2i = eh.position + d
-			if not tcosts.has(np):
-				continue
-			var v: int = int(tcosts[np])
-			if v >= cur_val:
-				continue
-			if np.x < 0 or np.x >= MAP_WIDTH or np.y < 0 or np.y >= MAP_HEIGHT:
-				continue
-			var t: int = int(tiles[np.y * MAP_WIDTH + np.x])
-			# DIESELBEN KOSTEN WIE DER SPIELER (It. 89). Hier standen noch 1
-			# und 2 aus der Zeit vor `Movement.UNIT`: die 40 Punkte waren
-			# mitskaliert, die Kosten nicht - ein KI-Held kam 35 Felder
-			# weit, der Spieler 10.
-			var step_cost: int = Move.step_cost(t, path_tier)
-			if step_cost <= 0:
-				continue
-			if step_cost > eh.mp:
-				continue
-			if v < best_val:
-				best_val = v
-				best_next = np
-				best_step = step_cost
-		if best_step < 0:
+	var way: Array = Move.path_from_costs(ecosts, eh.position, target_pos, tiles,
+		MAP_WIDTH, path_tier, solid)
+	# Reicht der Tag nicht bis ans Ziel, haelt er auf dem letzten Feld, das kein
+	# Staerkerer bis morgen erreicht.
+	var last: int = 0
+	var spent: int = 0
+	for k in range(1, way.size()):
+		spent += Move.step_cost(int(tiles[way[k].y * MAP_WIDTH + way[k].x]), path_tier)
+		if spent > eh.mp:
 			break
+		if k == way.size() - 1 or not danger.has(way[k]):
+			last = k
+	for k in range(1, last + 1):
+		var best_next: Vector2i = way[k]
+		var best_step: int = Move.step_cost(
+			int(tiles[best_next.y * MAP_WIDTH + best_next.x]), path_tier)
 		# Monster am Weg: ist sie stark genug, kaempft sie es frei, mit
-		# Verlusten, Gold und Erfahrung (It. 98; vorher nur Passwaechter). An
-		# einem zu starken Passwaechter kommt sie nicht vorbei (It. 82), um
-		# andere zu starke Monster schleicht sie herum wie bisher.
+		# Verlusten, Gold und Erfahrung (It. 98). An einem zu starken kommt sie
+		# nicht vorbei.
 		var mg: int = _monster_at(best_next)
 		if mg >= 0:
 			var mthreat: int = _threat_gold_of_monster(_monsters[mg])
 			if AiPlan.beats(_hero_power(eh, oid), mthreat) and _ai_fight(idx, mthreat):
 				_monsters.remove_at(mg)
 				eh.gold += MONSTER_VICTORY_GOLD
-			elif bool((_monsters[mg] as Dictionary).get("pass_guard", false)):
+			else:
 				break
 		# Spieler-Held auf dem naechsten Schritt: Pflicht-Kampf via
 		# Taktik-Overlay. Der Aufruf oeffnet ein modales Overlay, das der
@@ -8437,6 +8937,28 @@ func _city_warning() -> String:
 	return ""
 
 
+# Niemand soll am Ende die Karte absuchen (It. 114): die letzte Stadt der
+# Gegner zeigen Kundschafter, und ein Held ohne Stadt gibt nach Ablauf der
+# Frist auf (_ai_homeless).
+func _last_foe_hint() -> String:
+	var foes: Array = _cities.filter(func(c: Dictionary) -> bool:
+		return _is_ai_owner(int(c["owner"])))
+	if foes.size() == 1:
+		var p: Vector2i = Vector2i(foes[0]["pos"])
+		if _fog_get(_fog_player, p) != FOG_HIDDEN:
+			return ""
+		_fog_player[p.y * MAP_WIDTH + p.x] = FOG_EXPLORED
+		return "Kundschafter haben die letzte gegnerische Stadt entdeckt: %s." \
+			% FACTION_NAMES[int(foes[0]["faction"])]
+	if foes.is_empty():
+		for e in _enemies:
+			if e["hero"] != null and int(e.get("no_city_since", -1)) >= 0:
+				return "%s hat keine Stadt mehr und gibt in %d Tagen auf." % [
+					FACTION_NAMES[int(e["primary_faction"])],
+					maxi(1, LOSS_GRACE_DAYS - (_turn_number - int(e["no_city_since"])))]
+	return ""
+
+
 func _enemy_landed(arrive: Callable, ai_idx: int, leg: int) -> void:
 	if arrive.is_valid() and not bool(arrive.call()):
 		return
@@ -8488,6 +9010,8 @@ func _finalize_turn() -> void:
 	# Verlust oder Gefahr geht vor jede andere Nachricht (It. 94).
 	if _turn_alarm == "":
 		_turn_alarm = _city_warning()
+	if _turn_rumor == "":
+		_turn_rumor = _last_foe_hint()
 	if _turn_alarm == "":
 		_turn_alarm = _turn_rumor
 	_turn_rumor = ""
@@ -8769,6 +9293,8 @@ func _capture_state() -> Dictionary:
 			"owner_id": int(e["owner_id"]),
 			"primary_faction": int(e.get("primary_faction", 1)),
 			"provoked": bool(e.get("provoked", false)),
+			"muster_until": int(e.get("muster_until", -1)),
+			"no_city_since": int(e.get("no_city_since", -1)),
 			"recruit_idx": int(e.get("recruit_idx", 0)),
 			"fog": (e["fog"] as Array).duplicate(),
 			"player_last_seen_pos": SaveCodec.v2i(e["player_last_seen_pos"]),
@@ -8805,6 +9331,7 @@ func _capture_state() -> Dictionary:
 		# den Riegeln - der wird OHNE Riegel neu gebaut, sonst stuenden
 		# Staedte und Helden ploetzlich im Gebirge.
 		"ridges": _ridges_enabled,
+		"ways": (_map.get("ways", {}) as Dictionary).keys(),
 		"keys": _keys.duplicate(),
 	}
 
@@ -8881,6 +9408,8 @@ func _restore_state(d: Dictionary) -> bool:
 			"owner_id": int(e["owner_id"]),
 			"primary_faction": int(e.get("primary_faction", 1)),
 			"provoked": bool(e.get("provoked", false)),
+			"muster_until": int(e.get("muster_until", -1)),
+			"no_city_since": int(e.get("no_city_since", -1)),
 			"recruit_idx": int(e.get("recruit_idx", 0)),
 			"fog": SaveCodec.int_array(e.get("fog", [])),
 			"player_last_seen_pos": SaveCodec.to_v2i(e.get("player_last_seen_pos")),
@@ -8900,6 +9429,7 @@ func _restore_state(d: Dictionary) -> bool:
 	_game_won = false
 	_game_lost = false
 	# 3) Abgeleitetes neu berechnen + zeichnen.
+	_restore_ways(d.get("ways"))
 	_recompute_fog_player()
 	for i in range(_enemies.size()):
 		_recompute_fog_ai(i)

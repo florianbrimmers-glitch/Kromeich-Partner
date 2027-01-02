@@ -13,7 +13,7 @@ const Move := preload("res://scripts/core/Movement.gd")
 
 var _fails: int = 0
 var _done: Array = []
-const EXPECTED := ["_test_link_rule", "_test_maps", "_test_old_save", "_test_full_day",
+const EXPECTED := ["_test_blocking", "_test_ways", "_test_link_rule", "_test_maps", "_test_old_save", "_test_full_day",
 	"_test_guards", "_test_far_building", "_test_truce", "_test_end_panel"]
 
 
@@ -27,6 +27,8 @@ func _init() -> void:
 	await _test_far_building()
 	await _test_truce()
 	await _test_end_panel()
+	await _test_blocking()
+	await _test_ways()
 	for t in EXPECTED:
 		_check(_done.has(t), "%s lief bis zum Ende" % t)
 	print("== FERTIG: %d Fehler ==" % _fails)
@@ -252,3 +254,101 @@ func _test_end_panel() -> void:
 	wm.queue_free()
 	await process_frame
 	_done.append("_test_end_panel")
+
+
+# Ein Feld, eine Sache (It. 113): hin ja, hindurch nein - fuer alle gleich.
+func _test_blocking() -> void:
+	var wm = await _field(20)
+	wm.walk_step_sec = 0.0
+	wm.plan_first = false
+	# Ein Gebirge ueber die ganze Breite mit EINEM Pass bei x = 5.
+	for x in range(wm.MAP_WIDTH):
+		if x != 5:
+			wm._map["tiles"][10 * wm.MAP_WIDTH + x] = 3
+	var h = wm._hero
+	h.position = Vector2i(5, 7)
+	h.army = {"men_angel": 3}
+	h.mp = 40
+	(wm._fog_player as Array).fill(2)
+	wm._recompute_costs()
+	var beyond := Vector2i(5, 13)
+	_check(wm._costs.has(beyond), "freier Pass: man kommt hindurch")
+	for what in ["Saegewerk", "Truhe", "Stadt", "Monster", "eigener Held", "Gegner"]:
+		var keep: Array = [wm._objects.duplicate(), wm._monsters.duplicate(), wm._heroes.duplicate()]
+		var city0: Vector2i = wm._cities[0]["pos"]
+		var foe0: Vector2i = wm._enemies[0]["hero"].position
+		match what:
+			"Saegewerk": wm._objects.append({"pos": Vector2i(5, 10), "kind": wm.OBJECT_MINE, "resource": "wood", "gold": 2, "owner": 0})
+			"Truhe": wm._objects.append({"pos": Vector2i(5, 10), "kind": wm.OBJECT_TREASURE, "gold": 2, "resource": "gold"})
+			"Stadt": wm._cities[0]["pos"] = Vector2i(5, 10)
+			"Monster": wm._monsters.append({"pos": Vector2i(5, 10), "strength": 1, "unit": "ork_goblin"})
+			"eigener Held": wm._heroes.append(Hero.new(Vector2i(5, 10), 40))
+			"Gegner": wm._enemies[0]["hero"].position = Vector2i(5, 10)
+		wm._recompute_costs()
+		_check(wm._costs.has(Vector2i(5, 10)) and not wm._costs.has(beyond),
+			"%s im Pass: hin ja, hindurch nein" % what)
+		wm._objects = keep[0]
+		wm._monsters = keep[1]
+		wm._heroes = keep[2]
+		wm._cities[0]["pos"] = city0
+		wm._enemies[0]["hero"].position = foe0
+	# Der Spieler sperrt den Pass: der schwaechere Gegner kommt nicht vorbei.
+	h.position = Vector2i(5, 10)
+	var eh = wm._enemies[0]["hero"]
+	eh.position = Vector2i(5, 14)
+	eh.army = {"men_spearman": 2}
+	eh.mp = eh.max_mp
+	wm._objects.append({"pos": Vector2i(5, 5), "kind": wm.OBJECT_TREASURE, "gold": 900, "resource": "gold", "guard": 0})
+	wm._enemy_march(0)
+	_check(eh.position.y > 10 and not wm._enemy_attacks, "ein schwacher Gegner kommt am Pass nicht vorbei (%s)" % eh.position)
+	eh.position = Vector2i(5, 14)
+	eh.army = {"men_angel": 30}
+	eh.mp = eh.max_mp
+	wm._enemy_march(0)
+	_check(wm._enemy_attacks, "ein starker muss kaempfen")
+	# Ein Gegner im Nebel verraet sich nicht durch einen Umweg - man laeuft auf
+	# ihn zu und haelt davor.
+	wm._objects.clear()
+	h.position = Vector2i(5, 7)
+	h.mp = 40
+	eh.position = Vector2i(5, 10)
+	(wm._fog_player as Array).fill(1)
+	wm._recompute_costs()
+	_check(wm._costs.has(beyond), "im Nebel ist er noch nicht zu ahnen")
+	wm._walk_to(beyond, false, wm._arrive.bind(beyond, int(wm._costs[beyond]), -1))
+	_check(h.position == Vector2i(5, 9) and h.mp == 32, "vor ihm ist Schluss (%s, Rest %d)" % [h.position, h.mp])
+	wm.queue_free()
+	await process_frame
+	_done.append("_test_blocking")
+
+
+# Kein Gebaeude schneidet etwas ab, und Laden ergibt dieselbe Karte.
+func _test_ways() -> void:
+	var wm = _world(1)
+	await process_frame
+	var bad: Array = []
+	var differs: Array = []
+	for sd in range(1, 26):
+		wm._start(sd, sd % 4)
+		var fixed: Dictionary = wm._fixed_cells()
+		var seen: Dictionary = wm._dijkstra(wm._hub(fixed), false, 0, {}, fixed)
+		for p in wm._cut_off(seen):
+			if wm._monster_at(p) < 0:
+				bad.append("%d:%s" % [sd, p])
+		var spots: Dictionary = {}
+		for o in wm._objects:
+			if spots.has(o["pos"]):
+				bad.append("%d: zwei auf %s" % [sd, o["pos"]])
+			spots[o["pos"]] = true
+		var tiles: Array = (wm._map["tiles"] as Array).duplicate()
+		var state: String = JSON.stringify(wm._capture_state())
+		wm._restore_state(JSON.parse_string(state))
+		if tiles != wm._map["tiles"] or JSON.stringify(wm._capture_state()) != state:
+			differs.append(sd)
+	_check(bad.is_empty(), "25 Karten: jede Stadt und jedes Gebaeude ist zu erreichen (%s)" % str(bad))
+	_check(differs.is_empty(), "und nach dem Laden ist die Karte dieselbe (%s)" % str(differs))
+	wm._start(310, 2)
+	_check(wm._city_cut_off(), "Karte 310 hat eine eingeschlossene Stadt und wird erkannt")
+	wm.queue_free()
+	await process_frame
+	_done.append("_test_ways")

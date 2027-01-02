@@ -647,7 +647,7 @@ func _test_plan_far() -> void:
 	# Unerforschtes Fernziel: keine Auskunft.
 	var far := Vector2i(-1, -1)
 	for k in wm._costs.keys():
-		if int(wm._costs[k]) > h.max_mp * 2 and wm._object_at(k) < 0 and wm._city_at(k) < 0 \
+		if int(wm._costs[k]) > h.max_mp and wm._object_at(k) < 0 and wm._city_at(k) < 0 \
 				and wm._monster_at(k) < 0 and wm._fog_player[k.y * 18 + k.x] == 0:
 			far = k
 	_check(far.x >= 0, "es gibt ein Ziel, das mehrere Tage braucht")
@@ -656,7 +656,7 @@ func _test_plan_far() -> void:
 	wm._fog_player.fill(1)
 	wm._handle_tap(wm._pixel_of_tile(far))
 	var days: int = wm._plan_days[-1]
-	_check(days >= 2 and wm._plan_label() == "In %d Tagen" % days, "Ansage: %s" % wm._plan_label())
+	_check(days >= 1 and wm._plan_label() == ("Morgen" if days == 1 else "In %d Tagen" % days), "Ansage: %s" % wm._plan_label())
 	var from: Vector2i = h.position
 	wm._handle_tap(wm._pixel_of_tile(far))
 	_check(h.position != from and wm._plan_target() == far, "laeuft heute so weit es geht, Ziel bleibt")

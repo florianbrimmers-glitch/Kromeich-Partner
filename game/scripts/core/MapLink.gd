@@ -22,12 +22,16 @@ const SAND := 4
 # `closed` wird weder geoeffnet noch betreten (Gebirgsriegel, Grenztore) - der
 # Weg durch einen Riegel bleibt also der Pass. Aendert `tiles` direkt und
 # meldet die geoeffneten Felder.
+#
+# `solid` (It. 113): Felder, die man betreten, aber nicht durchqueren kann -
+# Gebaeude und Staedte. Sie duerfen Ziel sein, nie Zwischenstation; steht
+# eines im einzigen Durchgang, wird daneben geoeffnet.
 static func connect_all(tiles: Array, w: int, h: int, must: Array,
-		closed: Dictionary) -> Array:
+		closed: Dictionary, solid: Dictionary = {}) -> Array:
 	var opened: Array = []
 	if must.is_empty():
 		return opened
-	var search: Dictionary = _search(tiles, w, h, must[0], closed)
+	var search: Dictionary = _search(tiles, w, h, must[0], closed, solid)
 	for m in must:
 		var cell: Vector2i = m
 		var cost: Dictionary = search["cost"]
@@ -40,14 +44,14 @@ static func connect_all(tiles: Array, w: int, h: int, must: Array,
 				tiles[i] = SAND if int(tiles[i]) == WATER else GRASS
 				opened.append(cell)
 			cell = from[cell]
-		search = _search(tiles, w, h, must[0], closed)
+		search = _search(tiles, w, h, must[0], closed, solid)
 	return opened
 
 
 # Kosten je Feld = Zahl der Felder, die man dafuer oeffnen muesste. Zwei
 # Listen statt Vorrangschlange: offene Felder kosten nichts und kommen zuerst.
 static func _search(tiles: Array, w: int, h: int, start: Vector2i,
-		closed: Dictionary) -> Dictionary:
+		closed: Dictionary, solid: Dictionary = {}) -> Dictionary:
 	var cost: Dictionary = {start: 0}
 	var from: Dictionary = {}
 	var now: Array = [start]
@@ -56,7 +60,7 @@ static func _search(tiles: Array, w: int, h: int, start: Vector2i,
 		var later: Array = []
 		while not now.is_empty():
 			var c: Vector2i = now.pop_back()
-			if int(cost[c]) != level:
+			if int(cost[c]) != level or (c != start and solid.has(c)):
 				continue
 			for d in DIRS:
 				var n: Vector2i = c + (d as Vector2i)

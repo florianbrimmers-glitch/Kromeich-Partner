@@ -11,7 +11,8 @@ var _fails: int = 0
 var _done: Array = []
 const EXPECTED := ["_test_battle_target", "_test_blocked_archer", "_test_enemy_hero_counts",
 	"_test_enemy_casts", "_test_plan_numbers", "_test_value_not_distance",
-	"_test_learns", "_test_keeps_losses", "_test_home_guard", "_test_provoked"]
+	"_test_learns", "_test_keeps_losses", "_test_home_guard", "_test_provoked",
+	"_test_regroups", "_test_retreats", "_test_gives_up"]
 
 
 func _init() -> void:
@@ -26,6 +27,9 @@ func _init() -> void:
 	await _test_keeps_losses()
 	await _test_home_guard()
 	await _test_provoked()
+	await _test_regroups()
+	await _test_retreats()
+	await _test_gives_up()
 	for t in EXPECTED:
 		_check(_done.has(t), "%s lief bis zum Ende" % t)
 	print("== FERTIG: %d Fehler ==" % _fails)
@@ -238,6 +242,8 @@ func _test_learns() -> void:
 	var e: Dictionary = _meadow(wm)
 	var eh = e["hero"]
 	eh.army = {"men_crusader": 20}
+	# Nur seine eigene Stadt: sonst lockt ihn eine andere am Monster vorbei.
+	wm._cities = wm._cities.filter(func(c): return Vector2i(c["pos"]) == eh.position)
 	var gold0: int = eh.gold
 	wm._monsters.append({"pos": eh.position + Vector2i(1 if eh.position.x < 9 else -1, 0),
 		"strength": 6, "unit": "ork_goblin"})
@@ -351,3 +357,114 @@ func _test_provoked() -> void:
 	wm.queue_free()
 	await process_frame
 	_done.append("_test_provoked")
+
+
+# --- Kluegere Gegner (It. 114) ---
+
+# Ohne Held: erst Truppen in die Stadt, dann ein neuer Held, der sie uebernimmt
+# und wartet, bis er etwas ausrichten kann.
+func _test_regroups() -> void:
+	var wm = _world(3)
+	await process_frame
+	var e: Dictionary = _meadow(wm)
+	var oid: int = int(e["owner_id"])
+	var home: Dictionary = wm._cities.filter(func(c): return int(c["owner"]) == oid)[0]
+	home["buildings"] = ["kaserne", "markt"]
+	var uid: String = ""
+	for u in UnitType.recruitable_ids_for_faction(int(home["faction"])):
+		if UnitType.building_for(String(u)) == "kaserne":
+			uid = String(u)
+	home["pools"] = {uid: 60}
+	wm._turn_number = 20
+	wm._hero.position = Vector2i(wm.MAP_WIDTH - 1, wm.MAP_HEIGHT - 1)
+	wm._ai_hero_falls(0)
+	wm._ai_treasury(e).set_amount("gold", 1500)
+	wm._enemy_economy_for(0)
+	_check(e["hero"] == null and wm._threat_gold(home["garrison_army"]) > 0,
+		"ohne Held bewaffnet er seine Stadt (%d)" % wm._threat_gold(home["garrison_army"]))
+	var days: int = 0
+	while e["hero"] == null and days < 20:
+		wm._enemy_economy_for(0)
+		days += 1
+	_check(wm._threat_gold(home["garrison_army"]) >= wm.AI_HOME_FORCE or e["hero"] != null,
+		"und spart erst danach")
+	_check(e["hero"] != null, "dann kommt ein neuer Held (nach %d Tagen)" % days)
+	var eh = e["hero"]
+	var at: Vector2i = eh.position
+	wm._ai_spend(0)
+	_check(int(eh.army.get(uid, 0)) > wm.HERO_HIRE_UNITS, "er uebernimmt die Truppen der Stadt (%s)" % str(eh.army))
+	_check(not (home["garrison_army"] as Dictionary).is_empty(), "und laesst eine Wache da")
+	eh.army = {uid: 2}
+	e["muster_until"] = wm._turn_number + 5
+	(e["fog"] as Array).fill(0)
+	wm._enemy_march(0)
+	_check(eh.position == at, "zu schwach: er sammelt noch")
+	eh.army = {"men_angel": 9}
+	wm._enemy_march(0)
+	_check(eh.position != at, "stark genug: er zieht los")
+	wm.queue_free()
+	await process_frame
+	_done.append("_test_regroups")
+
+
+func _test_retreats() -> void:
+	var wm = _world(3)
+	await process_frame
+	var e: Dictionary = _meadow(wm)
+	var oid: int = int(e["owner_id"])
+	var eh = e["hero"]
+	wm._turn_number = 20
+	for c in wm._cities:
+		if int(c["owner"]) == oid:
+			c["pos"] = Vector2i(3, 3)
+			c["garrison_army"] = {"men_crusader": 3}
+		else:
+			c["pos"] = Vector2i(17, 25 - wm._cities.find(c) * 2)
+			c["garrison_army"] = {"men_spearman": 9999}
+	eh.position = Vector2i(6, 3)
+	eh.army = {"men_spearman": 5}
+	eh.mp = eh.max_mp
+	wm._hero.position = Vector2i(11, 3)
+	wm._hero.army = {"men_angel": 5}
+	wm._objects.append({"kind": wm.OBJECT_TREASURE, "pos": Vector2i(8, 3), "gold": 900,
+		"resource": "gold", "guard": 0})
+	wm._enemy_march(0)
+	_check(eh.position == Vector2i(3, 3), "vor einem Staerkeren geht er in seine Stadt (%s)" % eh.position)
+	# Ohne Stadt in Reichweite flieht er NICHT in den Nebel - und die Truhe vor
+	# den Fuessen des Staerkeren laesst er liegen.
+	_check(wm._objects.size() == 1, "die Truhe im Gefahrenbereich laesst er liegen")
+	# Ist er selbst der Staerkere, kuemmert ihn das nicht.
+	eh.position = Vector2i(6, 3)
+	eh.mp = eh.max_mp
+	eh.army = {"men_angel": 9}
+	e["player_last_seen_pos"] = Vector2i(-1, -1)
+	wm._enemy_march(0)
+	_check(eh.position != Vector2i(3, 3), "wer staerker ist, weicht nicht (%s)" % eh.position)
+	wm.queue_free()
+	await process_frame
+	_done.append("_test_retreats")
+
+
+# Dieselbe Frist wie beim Spieler, und am Ende muss niemand suchen.
+func _test_gives_up() -> void:
+	var wm = _world(3)
+	await process_frame
+	var e: Dictionary = _meadow(wm)
+	var oid: int = int(e["owner_id"])
+	(wm._fog_player as Array).fill(0)
+	var hint: String = wm._last_foe_hint()
+	var home: Vector2i = Vector2i(wm._cities.filter(func(c): return int(c["owner"]) == oid)[0]["pos"])
+	_check(hint.contains("letzte gegnerische Stadt") and wm._fog_get(wm._fog_player, home) == wm.FOG_EXPLORED,
+		"die letzte Stadt der Gegner wird gemeldet und aufgedeckt")
+	_check(wm._last_foe_hint() == "", "aber nur einmal")
+	for c in wm._cities:
+		if int(c["owner"]) == oid:
+			c["owner"] = wm.OWNER_HERO
+	wm._enemy_economy_for(0)
+	_check(wm._last_foe_hint().contains("gibt in %d Tagen auf" % wm.LOSS_GRACE_DAYS), "ohne Stadt laeuft die Frist")
+	wm._turn_number += wm.LOSS_GRACE_DAYS
+	wm._enemy_economy_for(0)
+	_check(e["hero"] == null, "nach der Frist gibt er auf")
+	wm.queue_free()
+	await process_frame
+	_done.append("_test_gives_up")
